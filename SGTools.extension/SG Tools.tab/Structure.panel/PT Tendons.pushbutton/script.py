@@ -23,8 +23,8 @@ Good to know:
 - Revit cannot read the text in a linked DWG, so the heights are
   read from the DXF.
 - Heights in feet and fractional inches (4 3/8") are understood.
-- A missing height is never guessed: it shows as ? in the window
-  for you to fill in.
+- A missing height is never guessed: it shows as a pink cell in
+  the heights table for you to fill in.
 - Shift+click to choose the layers, level and heights again.
 - Each OK is one undo step (Ctrl+Z).
 ____________________________________________________________________
@@ -43,6 +43,14 @@ from Autodesk.Revit.Exceptions import OperationCanceledException
 
 from sgtools import STYLES, bundles, dxf, ptrevit, tendons, units
 from sgtools.banner import PickBanner
+
+import clr
+clr.AddReference("System.Data")
+clr.AddReference("PresentationFramework")
+from System import DBNull
+from System.Data import DataTable
+from System.Windows import Visibility
+from System.Windows.Controls import DataGridEditingUnit
 
 doc = revit.doc
 uidoc = revit.uidoc
@@ -307,26 +315,66 @@ def ask_settings(drawing_name, drawing, imperial, previous):
 
 # ---------------------------------------------------------------- the window
 
+ALL_LINES = "All picked lines"
+WARN = u"⚠ "  # the warning sign before a line with missing heights
+
+
+def point_texts(row):
+    """One height point as the four texts of a table row:
+    distance, height (empty when missing), type, note."""
+    along, value, kind, note = row
+    return [ptrevit.show(doc, along),
+            "" if value is None else ptrevit.show(doc, value),
+            "CGS" if kind == "CGS" else "Chair",
+            note or ""]
+
+
+def make_table(points):
+    """A table (System.Data.DataTable) the grid can show and edit,
+    one row per height point, numbered from 1."""
+    table = DataTable()
+    for name in ("Number", "Distance", "Height", "Type", "Note"):
+        table.Columns.Add(name)
+    for number, texts in enumerate(points, 1):
+        row = table.NewRow()
+        row["Number"] = str(number)
+        row["Distance"], row["Height"], row["Type"], row["Note"] = texts
+        table.Rows.Add(row)
+    return table
+
+
+def table_points(table):
+    """The table's rows back as lists of four texts."""
+    def text(value):
+        return "" if value is None or value is DBNull.Value else str(value).strip()
+    return [[text(row[name]) for name in ("Distance", "Height", "Type", "Note")]
+            for row in table.Rows]
+
+
+def same_points(a, b):
+    """True when two lines have the same points (the note does not count)."""
+    return [p[:3] for p in a] == [p[:3] for p in b]
+
+
 class BundleWindow(forms.WPFWindow):
     """Shows the values of one or more bundles for checking and changing.
     After it closes, 'result' is "ok", "layer" (the user wants every line
-    on the layer) or None (closed), and 'values' / 'rows' hold the answers."""
+    on the layer) or None (closed). 'values' holds the answers, and
+    'rows_by_line' the height points of each line, in the order of datas."""
 
-    def __init__(self, summary, values_list, rows, length, problems,
-                 anchor_labels, allow_layer):
+    def __init__(self, summary, datas, problems, anchor_labels, allow_layer):
         self.merge_resource_dict(STYLES)
         forms.WPFWindow.__init__(self, "BundleWindow.xaml")
         self.result = None
         self.values = None
-        self.rows = None
-        self.length = length
+        self.rows_by_line = None
         self.summary_text.Text = summary
         self.layer_btn.Visibility = self.visible(allow_layer)
 
         # A value shared by every bundle is shown; one that differs shows (varies).
         self.shown = {}
         for key in VALUE_KEYS:
-            found = set(json.dumps(v[key]) for v in values_list)
+            found = set(json.dumps(d[key]) for d in datas)
             self.shown[key] = json.loads(found.pop()) if len(found) == 1 else VARIES
         self.count_box.Text = str(self.shown["count"])
         for key in LENGTH_KEYS:
@@ -339,21 +387,28 @@ class BundleWindow(forms.WPFWindow):
         self.fill_combo(self.fixed_combo, [NO_ANCHOR] + anchor_labels,
                         self.shown["fixed_anchor"] or NO_ANCHOR)
 
-        # The heights, one line per point (only for a single line or bundle).
-        self.original = {}
-        self.heights_panel.Visibility = self.visible(rows is not None)
-        if rows is not None:
-            lines = []
-            for row in rows:
-                text = self.row_text(row)
-                self.original[text] = row
-                lines.append(text)
-            self.heights_box.Text = "\n".join(lines)
+        # The height points of every line, kept as texts while the window
+        # is open. The table shows one line at a time ('current' is its
+        # number, or ALL_LINES for the shared table).
+        self.names = [d["name"] for d in datas]
+        self.lengths = [bundles.line_length(d["line"]) for d in datas]
+        self.points = [[point_texts(r) for r in d["rows"]] for d in datas]
+        self.offer_all = len(datas) > 1 and self.lines_same()
+        labels = [(WARN if any(p[1] == "" for p in points) else "") + name
+                  for name, points in zip(self.names, self.points)]
+        if self.offer_all:
+            labels.insert(0, ALL_LINES)
+        self.line_row.Visibility = self.visible(len(datas) > 1)
+        self.loading = True  # stops line_changed while the list is filled
+        self.line_combo.ItemsSource = labels
+        self.line_combo.SelectedIndex = 0
+        self.loading = False
+        self.current = ALL_LINES if self.offer_all else 0
+        self.show_current()
         self.show_problems(problems)
 
     @staticmethod
     def visible(flag):
-        from System.Windows import Visibility
         return Visibility.Visible if flag else Visibility.Collapsed
 
     @staticmethod
@@ -364,18 +419,107 @@ class BundleWindow(forms.WPFWindow):
         combo.ItemsSource = items
         combo.SelectedItem = selected
 
-    @staticmethod
-    def row_text(row):
-        along, value, kind = row[0], row[1], row[2]
-        height = "?" if value is None else ptrevit.show(doc, value)
-        return "{} | {} | {}".format(ptrevit.show(doc, along), height, kind)
-
     def show_problems(self, problems):
         self.problem_text.Text = "\n".join(problems)
         self.problem_box.Visibility = self.visible(bool(problems))
 
+    # ------------------------------------------------ the heights table
+
+    def lines_same(self):
+        return all(same_points(p, self.points[0]) for p in self.points[1:])
+
+    def show_current(self):
+        """Put the current line's points (or the shared ones) in the table."""
+        points = self.points[0] if self.current == ALL_LINES else self.points[self.current]
+        self.shown_points = [list(p) for p in points]  # to see later what changed
+        self.table = make_table(points)
+        self.heights_grid.ItemsSource = self.table.DefaultView
+
+    def keep_current(self):
+        """Read the table back. A change made in the shared table goes to
+        every line; otherwise only to the line shown."""
+        self.heights_grid.CommitEdit(DataGridEditingUnit.Row, True)
+        points = table_points(self.table)
+        if self.current != ALL_LINES:
+            self.points[self.current] = points
+        elif not same_points(points, self.shown_points):
+            self.points = [[list(p) for p in points] for _ in self.points]
+
+    def line_changed(self, sender, args):
+        if self.loading:
+            return
+        self.keep_current()
+        index = self.line_combo.SelectedIndex
+        if self.offer_all:
+            index -= 1  # the first item is ALL_LINES
+        if index < 0 and not self.lines_same():
+            # Changed one by one, the lines no longer match: no shared table.
+            self.show_problems(["The picked lines no longer have the same points, "
+                                "so they cannot be changed together. Choose one line."])
+            self.loading = True
+            self.line_combo.SelectedIndex = self.current + 1
+            self.loading = False
+            return
+        self.current = ALL_LINES if index < 0 else index
+        self.show_current()
+
+    def add_point(self, sender, args):
+        """Add a point after the selected one (or before the last), half
+        way between its neighbours, with its height still to fill in."""
+        self.keep_current()
+        points = table_points(self.table)
+        at = self.heights_grid.SelectedIndex + 1
+        if at <= 0 or at >= len(points):
+            at = max(len(points) - 1, 0)
+        before = ptrevit.read(doc, points[at - 1][0]) if at > 0 else None
+        after = ptrevit.read(doc, points[at][0]) if at < len(points) else None
+        middle = (before + after) / 2 if before is not None and after is not None else None
+        distance = ptrevit.show(doc, middle) if middle is not None else ""
+        points.insert(at, [distance, "", "Chair", ""])
+        self.table = make_table(points)
+        self.heights_grid.ItemsSource = self.table.DefaultView
+        self.heights_grid.SelectedIndex = at
+        self.heights_grid.ScrollIntoView(self.heights_grid.SelectedItem)
+
+    def remove_point(self, sender, args):
+        at = self.heights_grid.SelectedIndex
+        if at < 0:
+            self.show_problems(["Click a point in the table first, then Remove point."])
+            return
+        self.keep_current()
+        points = table_points(self.table)
+        del points[at]
+        self.table = make_table(points)
+        self.heights_grid.ItemsSource = self.table.DefaultView
+
+    def read_points(self, points, length, where):
+        """Check one line's points and turn them into rows (in mm), sorted
+        along the line. Returns (rows, problems)."""
+        rows, problems = [], []
+        for number, (distance, height, kind, _) in enumerate(points, 1):
+            point = "{}point {}".format(where, number)
+            along = ptrevit.read(doc, distance)
+            value = ptrevit.read(doc, height) if height else None
+            if along is None:
+                problems.append("{}: '{}' is not a distance.".format(point, distance))
+            elif along < -1 or along > length + 1:
+                problems.append("{} is beyond the end of the line.".format(point))
+            elif not height:
+                problems.append("{} has no height (the pink cell).".format(point))
+            elif value is None:
+                problems.append("{}: '{}' is not a height.".format(point, height))
+            else:
+                rows.append([along, value, "CGS" if kind == "CGS" else "chair", None])
+        if len(points) < 2:
+            problems.append("{} needs at least 2 height points."
+                            .format(where.rstrip(", ") or "A line"))
+        return sorted(rows, key=lambda r: r[0]), problems
+
+    # ------------------------------------------------ the answers
+
     def read_answers(self):
-        """Read every box. Returns a list of problems (empty if all is well)."""
+        """Read every box and every line's points. Returns a list of
+        problems (empty if all is well)."""
         problems = []
         values = {}
         count = self.count_box.Text.strip()
@@ -404,32 +548,13 @@ class BundleWindow(forms.WPFWindow):
         for key, combo in (("stress_anchor", self.stress_combo), ("fixed_anchor", self.fixed_combo)):
             values[key] = "" if combo.SelectedItem == NO_ANCHOR else combo.SelectedItem
 
-        if self.heights_panel.Visibility == self.visible(True):
-            rows = []
-            for number, text in enumerate(self.heights_box.Text.splitlines(), 1):
-                if not text.strip():
-                    continue
-                if text in self.original:
-                    row = self.original[text]
-                    if row[1] is None:
-                        problems.append("Height point {} is missing its height.".format(number))
-                    rows.append(row)
-                    continue
-                parts = [p.strip() for p in text.split("|")]
-                along = ptrevit.read(doc, parts[0]) if parts else None
-                value = ptrevit.read(doc, parts[1]) if len(parts) > 1 else None
-                kind = parts[2].upper() if len(parts) > 2 else "CHAIR"
-                if along is None or value is None or kind not in ("CGS", "CHAIR"):
-                    problems.append("Height point {} ('{}') must be: distance | height | CGS or chair."
-                                    .format(number, text.strip()))
-                    continue
-                if along < -1 or along > self.length + 1:
-                    problems.append("Height point {} is beyond the end of the line.".format(number))
-                    continue
-                rows.append([along, value, "CGS" if kind == "CGS" else "chair", None])
-            if len(rows) < 2:
-                problems.append("A line needs at least 2 height points.")
-            self.rows = sorted(rows, key=lambda r: r[0])
+        self.keep_current()
+        self.rows_by_line = []
+        several = len(self.points) > 1
+        for name, points, length in zip(self.names, self.points, self.lengths):
+            rows, found = self.read_points(points, length, name + ", " if several else "")
+            self.rows_by_line.append(rows)
+            problems += found
         self.values = values
         return problems
 
@@ -454,28 +579,20 @@ class BundleWindow(forms.WPFWindow):
 
 def open_window(summary, datas, problems, allow_layer):
     """Open the window for these bundles' settings. Returns the window."""
-    single = datas[0] if len(datas) == 1 else None
-    window = BundleWindow(
-        summary, datas, single["rows"] if single else None,
-        tendons_length(single) if single else 0, problems,
-        sorted(ptrevit.anchor_types(doc)), allow_layer)
+    window = BundleWindow(summary, datas, problems,
+                          sorted(ptrevit.anchor_types(doc)), allow_layer)
     window.ShowDialog()
     return window
-
-
-def tendons_length(data):
-    return bundles.line_length(data["line"])
 
 
 def apply_answers(window, datas):
     """Put the window's answers into each bundle's settings. A (varies)
     answer keeps each bundle's own value."""
-    for data in datas:
+    for data, rows in zip(datas, window.rows_by_line):
         for key, value in window.values.items():
             if value != VARIES:
                 data[key] = value
-        if window.rows is not None:
-            data["rows"] = window.rows
+        data["rows"] = rows
         data["name"] = data["name"].split(" (")[0]
         if data["count"] > 1:
             data["name"] += " ({} tendons)".format(data["count"])
@@ -594,17 +711,10 @@ def make_from_drawing(mode):
                         "cgs_add": settings["cgs_add"],
                     })
                 datas.append(data)
-            missing = [d for d in datas if any(r[1] is None for r in d["rows"])]
-            if len(datas) == 1 and missing:
-                problems.append("Some heights are missing (shown as ?). Fill them in:")
-                problems += ["    " + r[3] for r in datas[0]["rows"] if r[3]]
-            if len(datas) > 1:
-                for d in missing:
-                    problems.append("{} has missing heights and will be skipped. "
-                                    "Select it alone to fill them in.".format(d["name"]))
-                    for row in d["rows"]:
-                        if row[3]:
-                            problems.append("    " + row[3])
+            missing = [d["name"] for d in datas if any(r[1] is None for r in d["rows"])]
+            if missing:
+                problems.append("Some heights are missing: fill in the pink cells{}."
+                                .format(" of " + ", ".join(missing) if len(datas) > 1 else ""))
             summary = datas[0]["name"] if len(datas) == 1 else \
                 "{} lines: {}".format(len(datas), ", ".join(d["name"] for d in datas[:6])
                                       + (" ..." if len(datas) > 6 else ""))
@@ -619,9 +729,7 @@ def make_from_drawing(mode):
         if window.result != "ok":
             continue
         apply_answers(window, datas)
-        ready = [d for d in datas if all(r[1] is not None for r in d["rows"])]
-        old_ready = [(s, d) for s, d in old if any(d is r for r in ready)]
-        report(*build_all(ready, old_ready, "PT Tendons"))
+        report(*build_all(datas, old, "PT Tendons"))
 
 
 # ---------------------------------------------------------------- editing

@@ -1,5 +1,6 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:sys="clr-namespace:System;assembly=mscorlib"
         Title="PT Tendons"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ResizeMode="NoResize" ShowInTaskbar="False"
@@ -28,7 +29,7 @@
                 </DockPanel>
             </Border>
 
-            <StackPanel Margin="16,12,16,16" Width="460">
+            <StackPanel Margin="16,12,16,16" Width="600">
                 <!-- Which lines or bundles this window is for -->
                 <TextBlock x:Name="summary_text" TextWrapping="Wrap" FontWeight="SemiBold"/>
                 <TextBlock Foreground="{StaticResource SG.Muted}" TextWrapping="Wrap" Margin="0,2,0,0"
@@ -82,15 +83,108 @@
                     <ComboBox Grid.Row="7" Grid.Column="1" x:Name="fixed_combo"/>
                 </Grid>
 
-                <!-- The heights along the line: only when one line or bundle is open -->
+                <!-- The height points along the line, as a table -->
                 <StackPanel x:Name="heights_panel" Margin="0,12,0,0">
                     <TextBlock Style="{StaticResource SG.Label}" Text="Heights along the line"/>
-                    <TextBlock Foreground="{StaticResource SG.Muted}" TextWrapping="Wrap" Margin="0,2,0,4"
-                               Text="One point per line: distance from the start | height | CGS or chair. Type a new line to add a point, delete a line to remove one. ? means missing."/>
-                    <TextBox x:Name="heights_box" Style="{StaticResource SG.TextBox}"
-                             AcceptsReturn="True" Height="200" FontFamily="Consolas"
-                             VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
-                             VerticalContentAlignment="Top"/>
+                    <TextBlock Foreground="{StaticResource SG.Muted}" TextWrapping="Wrap" Margin="0,2,0,6"
+                               Text="Double-click a cell (or click it and type) to change it. A pink cell is a missing height. Distances are measured from the start of the line."/>
+
+                    <!-- Several lines: which line's points the table shows -->
+                    <DockPanel x:Name="line_row" Margin="0,0,0,6">
+                        <TextBlock DockPanel.Dock="Left" Style="{StaticResource SG.Label}" Text="Line"
+                                   VerticalAlignment="Center" Width="40"/>
+                        <ComboBox x:Name="line_combo" Padding="6,4" SelectionChanged="line_changed"/>
+                    </DockPanel>
+
+                    <DataGrid x:Name="heights_grid" Height="220"
+                              AutoGenerateColumns="False" HeadersVisibility="Column"
+                              CanUserAddRows="False" CanUserDeleteRows="False"
+                              CanUserSortColumns="False" CanUserReorderColumns="False"
+                              CanUserResizeRows="False" SelectionMode="Single"
+                              GridLinesVisibility="Horizontal" RowHeight="28"
+                              Background="{StaticResource SG.Surface}"
+                              BorderBrush="{StaticResource SG.Line}" BorderThickness="1"
+                              HorizontalGridLinesBrush="{StaticResource SG.Line}">
+                        <DataGrid.Resources>
+                            <Style x:Key="PointText" TargetType="TextBlock">
+                                <Setter Property="Margin" Value="6,0"/>
+                                <Setter Property="VerticalAlignment" Value="Center"/>
+                            </Style>
+                            <!-- A selected row is pale teal, not Windows blue -->
+                            <Style x:Key="PointCell" TargetType="DataGridCell">
+                                <Setter Property="BorderThickness" Value="0"/>
+                                <Style.Triggers>
+                                    <Trigger Property="IsSelected" Value="True">
+                                        <Setter Property="Background" Value="{StaticResource SG.NoticeBack}"/>
+                                        <Setter Property="Foreground" Value="{StaticResource SG.Ink}"/>
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </DataGrid.Resources>
+                        <DataGrid.ColumnHeaderStyle>
+                            <Style TargetType="DataGridColumnHeader">
+                                <Setter Property="Background" Value="Transparent"/>
+                                <Setter Property="Foreground" Value="{StaticResource SG.Muted}"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                                <Setter Property="Padding" Value="6,4"/>
+                                <Setter Property="BorderBrush" Value="{StaticResource SG.Line}"/>
+                                <Setter Property="BorderThickness" Value="0,0,0,1"/>
+                            </Style>
+                        </DataGrid.ColumnHeaderStyle>
+                        <DataGrid.CellStyle>
+                            <StaticResource ResourceKey="PointCell"/>
+                        </DataGrid.CellStyle>
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="#" Binding="{Binding Number}" IsReadOnly="True"
+                                                Width="34" ElementStyle="{StaticResource PointText}"/>
+                            <DataGridTextColumn Header="Distance from start" Binding="{Binding Distance}"
+                                                Width="140" ElementStyle="{StaticResource PointText}"/>
+                            <DataGridTextColumn Header="Height" Binding="{Binding Height}"
+                                                Width="110" ElementStyle="{StaticResource PointText}">
+                                <!-- A missing height is pink -->
+                                <DataGridTextColumn.CellStyle>
+                                    <Style TargetType="DataGridCell" BasedOn="{StaticResource PointCell}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Height}" Value="">
+                                                <Setter Property="Background" Value="{StaticResource SG.ProblemBack}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </DataGridTextColumn.CellStyle>
+                            </DataGridTextColumn>
+                            <DataGridComboBoxColumn Header="Type" SelectedItemBinding="{Binding Type}" Width="80">
+                                <!-- Type text in line with the other columns -->
+                                <DataGridComboBoxColumn.ElementStyle>
+                                    <Style TargetType="ComboBox">
+                                        <Setter Property="VerticalAlignment" Value="Center"/>
+                                        <Setter Property="Margin" Value="2,0"/>
+                                    </Style>
+                                </DataGridComboBoxColumn.ElementStyle>
+                                <DataGridComboBoxColumn.ItemsSource>
+                                    <x:Array Type="sys:String">
+                                        <sys:String>CGS</sys:String>
+                                        <sys:String>Chair</sys:String>
+                                    </x:Array>
+                                </DataGridComboBoxColumn.ItemsSource>
+                            </DataGridComboBoxColumn>
+                            <DataGridTextColumn Header="Note" Binding="{Binding Note}" IsReadOnly="True" Width="*" MinWidth="180">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource PointText}">
+                                        <Setter Property="Foreground" Value="{StaticResource SG.Muted}"/>
+                                        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                                        <Setter Property="ToolTip" Value="{Binding Note}"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+
+                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                        <Button Style="{StaticResource SG.Button}" Content="Add point"
+                                Click="add_point" MinWidth="100"/>
+                        <Button Style="{StaticResource SG.Button}" Content="Remove point"
+                                Click="remove_point" Margin="8,0,0,0" MinWidth="100"/>
+                    </StackPanel>
                 </StackPanel>
 
                 <!-- Problems: hidden when there are none -->
