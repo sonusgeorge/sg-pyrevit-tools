@@ -29,16 +29,56 @@
                 </DockPanel>
             </Border>
 
-            <StackPanel Margin="16,12,16,16" Width="600">
-                <!-- Which lines or bundles this window is for -->
-                <TextBlock x:Name="summary_text" TextWrapping="Wrap" FontWeight="SemiBold"/>
-                <TextBlock Foreground="{StaticResource SG.Muted}" TextWrapping="Wrap" Margin="0,2,0,0"
-                           Text="Lengths are in the project's units. In feet and inches, type the inch mark: 3&quot; (a bare 3 means 3 feet). A box showing (varies) keeps each bundle's own value."/>
+            <!-- Problems and buttons stay at the bottom, always visible.
+                 (DockPanel puts the Bottom items in first, then the
+                 ScrollViewer takes the space left over.) -->
+            <StackPanel DockPanel.Dock="Bottom" Margin="16,0,16,16">
+                <!-- Problems: hidden when there are none -->
+                <Border x:Name="problem_box" Background="{StaticResource SG.ProblemBack}"
+                        CornerRadius="4" Padding="10,8" Margin="0,12,0,0" Visibility="Collapsed">
+                    <!-- A long list scrolls instead of pushing the buttons away -->
+                    <ScrollViewer MaxHeight="110" VerticalScrollBarVisibility="Auto">
+                        <TextBlock x:Name="problem_text" Foreground="{StaticResource SG.ProblemInk}"
+                                   TextWrapping="Wrap"/>
+                    </ScrollViewer>
+                </Border>
 
-                <!-- The values, as label + box rows -->
-                <Grid Margin="0,12,0,0">
+                <!-- Buttons -->
+                <DockPanel Margin="0,16,0,0" LastChildFill="False">
+                    <Button x:Name="layer_btn" DockPanel.Dock="Left" Style="{StaticResource SG.Button}"
+                            Content="All lines on this layer" Click="layer_clicked"/>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource SG.PrimaryButton}"
+                            Content="OK" IsDefault="False" Click="ok_clicked" Margin="8,0,0,0" MinWidth="80"/>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource SG.Button}"
+                            Content="Cancel" Click="cancel_clicked" MinWidth="80"/>
+                </DockPanel>
+            </StackPanel>
+
+            <!-- The rest: the summary across the top, the values on the left,
+                 the heights table on the right. The table takes the height
+                 that is left and scrolls on its own when it is short. -->
+            <Grid Margin="16,12,16,4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="400"/>
+                    <ColumnDefinition Width="24"/>
+                    <ColumnDefinition Width="480"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <!-- Which lines or bundles this window is for -->
+                <StackPanel Grid.ColumnSpan="3">
+                    <TextBlock x:Name="summary_text" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                    <TextBlock Foreground="{StaticResource SG.Muted}" TextWrapping="Wrap" Margin="0,2,0,0"
+                               Text="Lengths are in the project's units. In feet and inches, type the inch mark: 3&quot; (a bare 3 means 3 feet). A box showing (varies) keeps each bundle's own value."/>
+                </StackPanel>
+
+                <!-- The values, as label + box rows (left) -->
+                <Grid Grid.Row="1" Margin="0,12,0,0" VerticalAlignment="Top">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="190"/>
+                        <ColumnDefinition Width="170"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>
@@ -83,20 +123,28 @@
                     <ComboBox Grid.Row="7" Grid.Column="1" x:Name="fixed_combo"/>
                 </Grid>
 
-                <!-- The height points along the line, as a table -->
-                <StackPanel x:Name="heights_panel" Margin="0,12,0,0">
-                    <TextBlock Style="{StaticResource SG.Label}" Text="Heights along the line"/>
-                    <TextBlock Foreground="{StaticResource SG.Muted}" TextWrapping="Wrap" Margin="0,2,0,6"
+                <!-- The height points along the line, as a table (right) -->
+                <DockPanel Grid.Row="1" Grid.Column="2" Margin="0,12,0,0">
+                    <TextBlock DockPanel.Dock="Top" Style="{StaticResource SG.Label}" Text="Heights along the line"/>
+                    <TextBlock DockPanel.Dock="Top" Foreground="{StaticResource SG.Muted}" TextWrapping="Wrap" Margin="0,2,0,6"
                                Text="Double-click a cell (or click it and type) to change it. A pink cell is a missing height. Distances are measured from the start of the line."/>
 
                     <!-- Several lines: which line's points the table shows -->
-                    <DockPanel x:Name="line_row" Margin="0,0,0,6">
+                    <DockPanel x:Name="line_row" DockPanel.Dock="Top" Margin="0,0,0,6">
                         <TextBlock DockPanel.Dock="Left" Style="{StaticResource SG.Label}" Text="Line"
                                    VerticalAlignment="Center" Width="40"/>
                         <ComboBox x:Name="line_combo" Padding="6,4" SelectionChanged="line_changed"/>
                     </DockPanel>
 
-                    <DataGrid x:Name="heights_grid" Height="220"
+                    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,6,0,0">
+                        <Button Style="{StaticResource SG.Button}" Content="Add point"
+                                Click="add_point" MinWidth="100"/>
+                        <Button Style="{StaticResource SG.Button}" Content="Remove point"
+                                Click="remove_point" Margin="8,0,0,0" MinWidth="100"/>
+                    </StackPanel>
+
+                    <!-- Last in the DockPanel, so it fills the space left -->
+                    <DataGrid x:Name="heights_grid" MinHeight="150" MaxHeight="480"
                               AutoGenerateColumns="False" HeadersVisibility="Column"
                               CanUserAddRows="False" CanUserDeleteRows="False"
                               CanUserSortColumns="False" CanUserReorderColumns="False"
@@ -138,9 +186,9 @@
                             <DataGridTextColumn Header="#" Binding="{Binding Number}" IsReadOnly="True"
                                                 Width="34" ElementStyle="{StaticResource PointText}"/>
                             <DataGridTextColumn Header="Distance from start" Binding="{Binding Distance}"
-                                                Width="140" ElementStyle="{StaticResource PointText}"/>
+                                                Width="130" ElementStyle="{StaticResource PointText}"/>
                             <DataGridTextColumn Header="Height" Binding="{Binding Height}"
-                                                Width="110" ElementStyle="{StaticResource PointText}">
+                                                Width="100" ElementStyle="{StaticResource PointText}">
                                 <!-- A missing height is pink -->
                                 <DataGridTextColumn.CellStyle>
                                     <Style TargetType="DataGridCell" BasedOn="{StaticResource PointCell}">
@@ -167,7 +215,7 @@
                                     </x:Array>
                                 </DataGridComboBoxColumn.ItemsSource>
                             </DataGridComboBoxColumn>
-                            <DataGridTextColumn Header="Note" Binding="{Binding Note}" IsReadOnly="True" Width="*" MinWidth="180">
+                            <DataGridTextColumn Header="Note" Binding="{Binding Note}" IsReadOnly="True" Width="*" MinWidth="100">
                                 <DataGridTextColumn.ElementStyle>
                                     <Style TargetType="TextBlock" BasedOn="{StaticResource PointText}">
                                         <Setter Property="Foreground" Value="{StaticResource SG.Muted}"/>
@@ -178,32 +226,8 @@
                             </DataGridTextColumn>
                         </DataGrid.Columns>
                     </DataGrid>
-
-                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                        <Button Style="{StaticResource SG.Button}" Content="Add point"
-                                Click="add_point" MinWidth="100"/>
-                        <Button Style="{StaticResource SG.Button}" Content="Remove point"
-                                Click="remove_point" Margin="8,0,0,0" MinWidth="100"/>
-                    </StackPanel>
-                </StackPanel>
-
-                <!-- Problems: hidden when there are none -->
-                <Border x:Name="problem_box" Background="{StaticResource SG.ProblemBack}"
-                        CornerRadius="4" Padding="10,8" Margin="0,12,0,0" Visibility="Collapsed">
-                    <TextBlock x:Name="problem_text" Foreground="{StaticResource SG.ProblemInk}"
-                               TextWrapping="Wrap"/>
-                </Border>
-
-                <!-- Buttons -->
-                <DockPanel Margin="0,16,0,0" LastChildFill="False">
-                    <Button x:Name="layer_btn" DockPanel.Dock="Left" Style="{StaticResource SG.Button}"
-                            Content="All lines on this layer" Click="layer_clicked"/>
-                    <Button DockPanel.Dock="Right" Style="{StaticResource SG.PrimaryButton}"
-                            Content="OK" IsDefault="False" Click="ok_clicked" Margin="8,0,0,0" MinWidth="80"/>
-                    <Button DockPanel.Dock="Right" Style="{StaticResource SG.Button}"
-                            Content="Cancel" Click="cancel_clicked" MinWidth="80"/>
                 </DockPanel>
-            </StackPanel>
+            </Grid>
         </DockPanel>
     </Border>
 </Window>

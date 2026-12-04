@@ -49,7 +49,7 @@ clr.AddReference("System.Data")
 clr.AddReference("PresentationFramework")
 from System import DBNull
 from System.Data import DataTable
-from System.Windows import Visibility
+from System.Windows import SystemParameters, Visibility
 from System.Windows.Controls import DataGridEditingUnit
 
 doc = revit.doc
@@ -365,6 +365,9 @@ class BundleWindow(forms.WPFWindow):
     def __init__(self, summary, datas, problems, anchor_labels, allow_layer):
         self.merge_resource_dict(STYLES)
         forms.WPFWindow.__init__(self, "BundleWindow.xaml")
+        # Never taller than the screen (above the taskbar): the middle
+        # part scrolls instead, and the buttons stay in view.
+        self.MaxHeight = SystemParameters.WorkArea.Height
         self.result = None
         self.values = None
         self.rows_by_line = None
