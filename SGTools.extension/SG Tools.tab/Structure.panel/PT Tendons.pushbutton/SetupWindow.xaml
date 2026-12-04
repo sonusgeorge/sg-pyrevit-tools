@@ -93,6 +93,7 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
                     <Grid.Resources>
                         <Style TargetType="TextBlock" BasedOn="{StaticResource SG.Label}">
@@ -112,12 +113,15 @@
                     <ComboBox Grid.Row="0" Grid.Column="1" x:Name="cgs_combo"/>
                     <TextBlock Grid.Row="1" Text="Level of the slab"/>
                     <ComboBox Grid.Row="1" Grid.Column="1" x:Name="level_combo"/>
-                    <TextBlock Grid.Row="2" Text="Slab soffit below the level"/>
-                    <TextBox Grid.Row="2" Grid.Column="1" x:Name="soffit_box"/>
-                    <TextBlock Grid.Row="3" Text="Beam soffit below the slab soffit"/>
-                    <TextBox Grid.Row="3" Grid.Column="1" x:Name="beam_box"/>
-                    <TextBlock Grid.Row="4" Text="Added to a chair height to get the CGS"/>
-                    <TextBox Grid.Row="4" Grid.Column="1" x:Name="cgs_add_box"/>
+                    <TextBlock Grid.Row="2" Text="Slab soffit from"/>
+                    <ComboBox Grid.Row="2" Grid.Column="1" x:Name="soffit_combo"/>
+                    <TextBlock Grid.Row="3" Text="Fixed slab soffit below the level"
+                               ToolTip="Used when the soffit is fixed, and where no floor is found below a height point."/>
+                    <TextBox Grid.Row="3" Grid.Column="1" x:Name="soffit_box"/>
+                    <TextBlock Grid.Row="4" Text="Beam soffit below the slab soffit"/>
+                    <TextBox Grid.Row="4" Grid.Column="1" x:Name="beam_box"/>
+                    <TextBlock Grid.Row="5" Text="Added to a chair height to get the CGS"/>
+                    <TextBox Grid.Row="5" Grid.Column="1" x:Name="cgs_add_box"/>
                 </Grid>
 
                 <!-- Problems: hidden when there are none -->

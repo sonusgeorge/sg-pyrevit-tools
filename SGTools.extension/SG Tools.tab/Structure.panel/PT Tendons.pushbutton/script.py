@@ -62,6 +62,9 @@ NO_ANCHOR = "(none)"
 VARIES = "(varies)"
 CLICK_REACH = 100.0  # mm: how near a click must be to a tendon line
 CLICK, BOX, EDIT = "Click tendon lines", "Drag a box", "Edit bundles"
+# Where the slab soffit comes from (setup window), and the saved word for each.
+SOFFIT_CHOICES = [("floors", "The floors in the model (each slab's own thickness)"),
+                  ("fixed", "A fixed depth below the level")]
 
 # What a new bundle starts with (in mm), until the user changes it.
 # The last values used are remembered and used next time instead.
@@ -233,6 +236,10 @@ class SetupWindow(forms.WPFWindow):
         self.level_combo.ItemsSource = [level.Name for level in levels]
         ids = [int(level.Id.Value) for level in levels]
         self.level_combo.SelectedIndex = ids.index(start["level"]) if start["level"] in ids else 0
+        self.soffit_combo.ItemsSource = [label for _, label in SOFFIT_CHOICES]
+        words = [word for word, _ in SOFFIT_CHOICES]
+        # Drawings set up before this choice existed used the fixed depth.
+        self.soffit_combo.SelectedIndex = words.index(start.get("soffit_from", "fixed"))
         self.soffit_box.Text = ptrevit.show(doc, start["soffit"])
         self.beam_box.Text = ptrevit.show(doc, start["beam"])
         self.cgs_add_box.Text = ptrevit.show(doc, start["cgs_add"])
@@ -267,6 +274,7 @@ class SetupWindow(forms.WPFWindow):
             problems.append("Choose the layer of the CGS texts.")
         # int(): Revit gives a .NET Int64, which json cannot save.
         settings["level"] = int(self.levels[self.level_combo.SelectedIndex].Id.Value)
+        settings["soffit_from"] = SOFFIT_CHOICES[self.soffit_combo.SelectedIndex][0]
         settings["soffit"] = self.read_length("soffit", self.soffit_box, "Slab soffit", problems)
         settings["beam"] = self.read_length("beam", self.beam_box, "Beam soffit", problems)
         settings["cgs_add"] = self.read_length("cgs_add", self.cgs_add_box, "CGS addition", problems)
@@ -297,11 +305,14 @@ def ask_settings(drawing_name, drawing, imperial, previous):
         view_level = getattr(doc.ActiveView, "GenLevel", None)
         inch = units.MM_PER_INCH
         cgs = [layer for layer in layers if "CGS" in layer.upper()]
+        floors = DB.FilteredElementCollector(doc).OfCategory(
+            DB.BuiltInCategory.OST_Floors).WhereElementIsNotElementType().GetElementCount()
         start = {
             "families": [[f] + [guess_layer(layers, f, kind) for kind in KINDS]
                          for f in FAMILIES],
             "cgs_layer": cgs[0] if len(cgs) == 1 else None,
             "level": int(view_level.Id.Value) if view_level else None,
+            "soffit_from": "floors" if floors else "fixed",
             "soffit": 8 * inch if imperial else 250.0,
             "beam": 12 * inch if imperial else 350.0,
             "cgs_add": 0.25 * inch if imperial else 6.0,
@@ -614,9 +625,13 @@ def build_all(datas, old_shapes, title):
     with revit.Transaction(title, log_errors=False):
         for shape, data in old_shapes:
             ptrevit.delete_bundle(doc, shape, data)
+        # A temporary 3D view for finding floor soffits, only if needed.
+        finder = None
+        if any(d.get("soffit_from") == "floors" for d in datas):
+            finder = ptrevit.SoffitFinder(doc)
         for data in datas:
             try:
-                shape, found = ptrevit.build_bundle(doc, data)
+                shape, found = ptrevit.build_bundle(doc, data, finder)
             except Exception as error:
                 problems.append("{} could not be made: {}".format(data["name"], error))
                 continue
@@ -624,6 +639,8 @@ def build_all(datas, old_shapes, title):
             if shape is not None:
                 made += 1
                 tendon_count += data["count"]
+        if finder is not None:
+            finder.close()  # delete the temporary 3D view
     return made, tendon_count, problems
 
 
@@ -711,6 +728,8 @@ def make_from_drawing(mode):
                         "layer": line.layer, "source": dxf_path, "key": line_key,
                         "line": line.points, "rows": family.profile(line),
                         "level": settings["level"], "base": bases[family.label],
+                        "soffit_from": settings.get("soffit_from", "fixed"),
+                        "drop": settings["beam"] if family.label == "Beam" else 0.0,
                         "cgs_add": settings["cgs_add"],
                     })
                 datas.append(data)

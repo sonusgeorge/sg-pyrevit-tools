@@ -327,16 +327,96 @@ def delete_bundle(doc, shape, data):
     doc.Delete(shape.Id)
 
 
-def build_bundle(doc, data):
+# ---------------------------------------------------------------- soffits
+
+RAY_START = 100.0   # mm above the level where the ray down starts
+RAY_REACH = 2000.0  # mm below the level: a floor further down is not this slab
+END_INSET = 25.0    # mm: at a line's ends the ray moves this far inward,
+                    # so it does not slip past the slab edge
+
+
+class SoffitFinder(object):
+    """Finds the soffit (underside) of the floor straight below a point,
+    in this model or in a linked Revit model. Revit's ray tool
+    (ReferenceIntersector) works in a 3D view, so the finder makes a plain
+    one, where nothing is hidden. Must run inside a transaction; call
+    close() before it ends, to delete the view again."""
+
+    def __init__(self, doc):
+        self.doc = doc
+        kind = [t for t in DB.FilteredElementCollector(doc).OfClass(DB.ViewFamilyType)
+                if t.ViewFamily == DB.ViewFamily.ThreeDimensional][0]
+        self.view = DB.View3D.CreateIsometric(doc, kind.Id)
+        doc.Regenerate()  # the new view must be ready before the ray uses it
+        self.ray = DB.ReferenceIntersector(
+            DB.ElementCategoryFilter(DB.BuiltInCategory.OST_Floors),
+            DB.FindReferenceTarget.Face, self.view)
+        self.ray.FindReferencesInRevitLinks = True
+
+    def soffit(self, x, y, level_mm):
+        """The height (mm, measured like level_mm) of the underside of the
+        first floor below (x, y), or None if no floor is within reach."""
+        start = DB.XYZ(x / MM, y / MM, (level_mm + RAY_START) / MM)
+        hits = sorted(self.ray.Find(start, DB.XYZ(0, 0, -1)), key=lambda h: h.Proximity)
+        first = lowest = None
+        for hit in hits:
+            depth = hit.Proximity * MM  # how far below the start
+            if depth > RAY_START + RAY_REACH:
+                break
+            ref = hit.GetReference()
+            # Which floor: (element, -1) here, or (link, floor) in a link.
+            floor = (ref.ElementId.Value, ref.LinkedElementId.Value)
+            if first is None:
+                first = floor
+            elif floor != first:
+                break  # the next floor down is not this slab
+            lowest = depth  # the ray meets the top face, then the underside
+        return None if lowest is None else level_mm + RAY_START - lowest
+
+    def close(self):
+        self.doc.Delete(self.view.Id)
+
+
+def floor_bases(finder, data, level_mm):
+    """The floor soffit under each height point, as a height above the
+    level (lowered by the beam depth for beam tendons). A point with no
+    floor below keeps the fixed soffit from the setup.
+    Returns (one base per height point, problems)."""
+    bases, problems = [], []
+    length = bundles.line_length(data["line"])
+    for number, row in enumerate(data["rows"], 1):
+        along = min(max(row[0], END_INSET), length - END_INSET)
+        (x, y), _ = bundles.place_on_line(data["line"], along)
+        found = finder.soffit(x, y, level_mm)
+        if found is None:
+            bases.append(data["base"])
+            problems.append("{}, point {}: no floor below it, so the fixed "
+                            "soffit from the setup was used.".format(data["name"], number))
+        else:
+            bases.append(found - level_mm - data.get("drop", 0.0))
+    return bases, problems
+
+
+# ---------------------------------------------------------------- building
+
+def build_bundle(doc, data, finder=None):
     """Make a bundle (its tendons in one DirectShape, and its anchors) from
-    its settings. Must run inside a transaction. Returns (shape, problems)."""
+    its settings. Must run inside a transaction. 'finder' (a SoffitFinder)
+    is needed when the bundle takes its soffit from the floors.
+    Returns (shape, problems)."""
     problems = []
     level = doc.GetElement(element_id(data["level"]))
     if level is None:
         return None, ["{}: its level no longer exists.".format(data["name"])]
     level_mm = level.ProjectElevation * MM
 
-    stations = tendons.heights_above_level(data["rows"], data["base"], data["cgs_add"])
+    # The soffit: one fixed depth from the setup, or found under each
+    # height point in the floors.
+    base = data["base"]
+    if data.get("soffit_from") == "floors" and finder is not None:
+        base, found = floor_bases(finder, data, level_mm)
+        problems += found
+    stations = tendons.heights_above_level(data["rows"], base, data["cgs_add"])
     lines = bundles.bundle_tendons(data["line"], stations, data["count"],
                                    data["diameter"], data["spread"], data["transition"])
     solids = List[DB.GeometryObject]()

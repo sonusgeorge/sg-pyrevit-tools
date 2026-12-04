@@ -207,9 +207,12 @@ class Family(object):
 
 def heights_above_level(rows, base, cgs_add):
     """Turn profile rows into (distance along, height above the level) pairs.
+    'base' is the soffit, as a height above the level: one number for the
+    whole line, or a list with one number per row (soffits from floors).
     A chair height gets cgs_add; an anchor's CGS is already a CGS."""
-    return [(along, base + value + (cgs_add if kind == "chair" else 0))
-            for along, value, kind, _ in rows]
+    bases = base if isinstance(base, list) else [base] * len(rows)
+    return [(along, soffit + value + (cgs_add if kind == "chair" else 0))
+            for (along, value, kind, _), soffit in zip(rows, bases)]
 
 
 def point_at(path, along):
