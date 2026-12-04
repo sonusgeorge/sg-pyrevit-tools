@@ -1,9 +1,38 @@
 # -*- coding: utf-8 -*-
-__doc__ = """Make 3D PT tendon bundles from the linked PT drawing.
-(Working version. The full tooltip comes at the Polish step.)
-Shift+click to choose the layers, level and heights again."""
+__doc__ = """Make 3D post-tensioning tendons from the linked PT drawing.
+____________________________________________________________________
+What it does:
+Reads the tendon lines, support lines and height texts of the linked
+PT drawing, and turns each tendon line you pick into a bundle of 3D
+tendons: side by side along the span, spread apart near the anchors,
+at the chair and CGS heights written on the drawing. Anchor families
+can be placed at each end. Each bundle keeps its settings, so it can
+be edited and rebuilt later.
+____________________________________________________________________
+How to use:
+1. Link the PT drawing (Insert > Link CAD). Save a DXF of it next to
+   the linked file, or link the DXF itself.
+2. Click this button and choose Click tendon lines or Drag a box.
+3. The first time, choose the layers, the level and the heights.
+4. Pick tendon lines, then check the window: number of tendons,
+   spread, transition, end types, anchor families and heights.
+5. Click OK. Pick more lines, or press Esc to stop.
+6. To change bundles later, choose Edit bundles.
+____________________________________________________________________
+Good to know:
+- Revit cannot read the text in a linked DWG, so the heights are
+  read from the DXF.
+- Heights in feet and fractional inches (4 3/8") are understood.
+- A missing height is never guessed: it shows as ? in the window
+  for you to fill in.
+- Shift+click to choose the layers, level and heights again.
+- Each OK is one undo step (Ctrl+Z).
+____________________________________________________________________
+Version 1.0 (December 2026). Tested in Revit 2027.
+Press F1 for the full guide."""
 __title__ = "PT\nTendons"
 __author__ = "Sonu George"
+__helpurl__ = "https://github.com/sonusgeorge/sg-pyrevit-tools#pt-tendons"
 
 import json
 import os
@@ -20,7 +49,7 @@ uidoc = revit.uidoc
 config = script.get_config()
 
 FAMILIES = ["Banded", "Uniform", "Beam"]
-NONE = "(none: skip this family)"
+NONE = "(none)"
 NO_ANCHOR = "(none)"
 VARIES = "(varies)"
 CLICK_REACH = 100.0  # mm: how near a click must be to a tendon line
@@ -146,60 +175,134 @@ def crosses_box(points, x0, y0, x1, y1):
 
 # ---------------------------------------------------------------- settings
 
-def pick_layer(layers, question, allow_none=False):
-    choices = ([NONE] if allow_none else []) + layers
-    picked = forms.SelectFromList.show(choices, title=question, button_name="Select")
-    if picked is None:
-        script.exit()
-    return None if picked == NONE else picked
+# The word in a layer name that tells which family it belongs to.
+FAMILY_WORDS = {"Banded": "BAND", "Uniform": "UNIFORM", "Beam": "BEAM"}
+KINDS = ["tendon", "support", "height"]
 
 
-def ask_length(question, default_mm):
-    answer = forms.ask_for_string(default=ptrevit.show(doc, default_mm),
-                                  prompt=question, title="PT Tendons")
-    if answer is None:
-        script.exit()
-    value = ptrevit.read(doc, answer)
-    if value is None:
-        forms.alert("'{}' is not a length.".format(answer), exitscript=True)
-    return value
-
-
-def ask_settings(drawing, imperial):
-    """Ask the layers of each family, the CGS layer, the level and the
-    heights (the Round 1 questions). Returns them as a dict."""
-    layers = drawing.layers()
-    settings = {"families": []}
-    for family in FAMILIES:
-        tendon_layer = pick_layer(layers, "{} tendons: the tendon layer".format(family), True)
-        if tendon_layer is None:
+def guess_layer(layers, family, kind):
+    """Guess a family's layer from the layer names: its word (BAND,
+    UNIFORM, BEAM) plus TENDON, SUPPORT, or CHAIR/HEIGHT for the height
+    texts. None unless exactly one layer fits."""
+    found = []
+    for layer in layers:
+        name = layer.upper()
+        if FAMILY_WORDS[family] not in name:
             continue
-        support_layer = pick_layer(layers, "{} tendons: the support line layer".format(family))
-        height_layer = pick_layer(layers, "{} tendons: the height text layer".format(family))
-        settings["families"].append([family, tendon_layer, support_layer, height_layer])
-    if not settings["families"]:
-        script.exit()
-    settings["cgs_layer"] = pick_layer(layers, "The CGS text layer (anchor heights)")
+        is_height = "CHAIR" in name or "HEIGHT" in name
+        if (kind == "tendon" and "TENDON" in name
+                or kind == "support" and "SUPPORT" in name and not is_height
+                or kind == "height" and is_height):
+            found.append(layer)
+    return found[0] if len(found) == 1 else None
 
+
+class SetupWindow(forms.WPFWindow):
+    """Asks a drawing's layers, the level and the heights in one window.
+    After it closes, 'settings' holds the answers (None if closed)."""
+
+    def __init__(self, drawing_name, layers, levels, start):
+        self.merge_resource_dict(STYLES)
+        forms.WPFWindow.__init__(self, "SetupWindow.xaml")
+        self.settings = None
+        self.levels = levels
+        self.start = start
+        self.drawing_text.Text = "Drawing: " + drawing_name
+
+        # The layer lists. "" means not chosen yet.
+        chosen = dict((f[0], f[1:]) for f in start["families"])
+        for family in FAMILIES:
+            values = chosen.get(family, [None, None, None])
+            for kind, value in zip(KINDS, values):
+                items = ([NONE] if kind == "tendon" else [""]) + layers
+                combo = self.combo(family, kind)
+                combo.ItemsSource = items
+                combo.SelectedItem = value if value in layers else items[0]
+        self.cgs_combo.ItemsSource = [""] + layers
+        self.cgs_combo.SelectedItem = start["cgs_layer"] if start["cgs_layer"] in layers else ""
+
+        # The levels, lowest first, and the heights in the project's units.
+        self.level_combo.ItemsSource = [level.Name for level in levels]
+        ids = [int(level.Id.Value) for level in levels]
+        self.level_combo.SelectedIndex = ids.index(start["level"]) if start["level"] in ids else 0
+        self.soffit_box.Text = ptrevit.show(doc, start["soffit"])
+        self.beam_box.Text = ptrevit.show(doc, start["beam"])
+        self.cgs_add_box.Text = ptrevit.show(doc, start["cgs_add"])
+
+    def combo(self, family, kind):
+        return getattr(self, "{}_{}".format(family.lower(), kind))
+
+    def read_length(self, key, box, label, problems):
+        text = box.Text.strip()
+        if text == ptrevit.show(doc, self.start[key]):
+            return self.start[key]  # unchanged: keep the exact value
+        value = ptrevit.read(doc, text)
+        if value is None or value < 0:
+            problems.append("{}: '{}' is not a length.".format(label, text))
+        return value
+
+    def ok_clicked(self, sender, args):
+        problems = []
+        settings = {"families": []}
+        for family in FAMILIES:
+            tendon, support, height = [self.combo(family, kind).SelectedItem for kind in KINDS]
+            if tendon == NONE:
+                continue  # this family is skipped
+            if not support or not height:
+                problems.append("{}: choose its support line and height text layers, "
+                                "or (none) as its tendon layer.".format(family))
+            settings["families"].append([family, tendon, support, height])
+        if not settings["families"]:
+            problems.append("Choose the tendon layer of at least one family.")
+        settings["cgs_layer"] = self.cgs_combo.SelectedItem
+        if not settings["cgs_layer"]:
+            problems.append("Choose the layer of the CGS texts.")
+        # int(): Revit gives a .NET Int64, which json cannot save.
+        settings["level"] = int(self.levels[self.level_combo.SelectedIndex].Id.Value)
+        settings["soffit"] = self.read_length("soffit", self.soffit_box, "Slab soffit", problems)
+        settings["beam"] = self.read_length("beam", self.beam_box, "Beam soffit", problems)
+        settings["cgs_add"] = self.read_length("cgs_add", self.cgs_add_box, "CGS addition", problems)
+
+        if problems:  # stay open so they can be fixed
+            from System.Windows import Visibility
+            self.problem_text.Text = "\n".join(problems)
+            self.problem_box.Visibility = Visibility.Visible
+            return
+        self.settings = settings
+        self.Close()
+
+    def cancel_clicked(self, sender, args):
+        self.Close()
+
+    def drag_window(self, sender, args):
+        self.DragMove()
+
+
+def ask_settings(drawing_name, drawing, imperial, previous):
+    """Ask a drawing's layers, level and heights in the setup window,
+    starting from the last answers, or from guesses the first time."""
+    layers = drawing.layers()
     levels = sorted(DB.FilteredElementCollector(doc).OfClass(DB.Level),
                     key=lambda level: level.ProjectElevation)
-    names = [level.Name for level in levels]
-    picked = forms.SelectFromList.show(names, title="The level of the slab", button_name="Select")
-    if picked is None:
+    start = previous
+    if start is None:
+        view_level = getattr(doc.ActiveView, "GenLevel", None)
+        inch = units.MM_PER_INCH
+        cgs = [layer for layer in layers if "CGS" in layer.upper()]
+        start = {
+            "families": [[f] + [guess_layer(layers, f, kind) for kind in KINDS]
+                         for f in FAMILIES],
+            "cgs_layer": cgs[0] if len(cgs) == 1 else None,
+            "level": int(view_level.Id.Value) if view_level else None,
+            "soffit": 8 * inch if imperial else 250.0,
+            "beam": 12 * inch if imperial else 350.0,
+            "cgs_add": 0.25 * inch if imperial else 6.0,
+        }
+    window = SetupWindow(drawing_name, layers, levels, start)
+    window.ShowDialog()
+    if window.settings is None:
         script.exit()
-    # int(): Revit gives a .NET Int64, which json cannot save.
-    settings["level"] = int(levels[names.index(picked)].Id.Value)
-
-    inch = units.MM_PER_INCH
-    settings["soffit"] = ask_length("How far is the slab soffit below the level?",
-                                    8 * inch if imperial else 250.0)
-    settings["beam"] = 0.0
-    if "Beam" in [f[0] for f in settings["families"]]:
-        settings["beam"] = ask_length("How far is the beam soffit below the slab soffit?",
-                                      12 * inch if imperial else 350.0)
-    settings["cgs_add"] = ask_length("What do you add to a chair height to get the CGS?",
-                                     0.25 * inch if imperial else 6.0)
-    return settings
+    return window.settings
 
 
 # ---------------------------------------------------------------- the window
@@ -437,7 +540,8 @@ def make_from_drawing(mode):
     unit_id = doc.GetUnits().GetFormatOptions(DB.SpecTypeId.Length).GetUnitTypeId().TypeId
     imperial = drawing.units in (1, 2) or "feet" in unit_id or "inches" in unit_id
     if key not in all_settings or SHIFT_CLICK:
-        all_settings[key] = ask_settings(drawing, imperial)
+        all_settings[key] = ask_settings(os.path.basename(dxf_path), drawing,
+                                         imperial, all_settings.get(key))
         remember("settings", all_settings)
     settings = all_settings[key]
     level = doc.GetElement(ptrevit.element_id(settings["level"]))
