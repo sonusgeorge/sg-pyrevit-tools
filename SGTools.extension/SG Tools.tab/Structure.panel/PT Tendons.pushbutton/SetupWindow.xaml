@@ -1,0 +1,140 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="PT Tendons"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" ShowInTaskbar="False"
+        SizeToContent="WidthAndHeight"
+        WindowStartupLocation="CenterOwner">
+
+    <!-- The white card, the same as the other SG Tools windows. -->
+    <Border Style="{StaticResource SG.WindowFrame}" Margin="24"
+            TextElement.FontFamily="{StaticResource SG.Font}"
+            TextElement.FontSize="13"
+            TextElement.Foreground="{StaticResource SG.Ink}">
+        <DockPanel>
+
+            <!-- Title bar: drag it to move the window. Esc presses the ×. -->
+            <Border DockPanel.Dock="Top" Background="Transparent" Padding="14,8,8,8"
+                    BorderBrush="{StaticResource SG.Line}" BorderThickness="0,0,0,1"
+                    MouseLeftButtonDown="drag_window">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource SG.CloseButton}"
+                            Click="cancel_clicked" IsCancel="True" ToolTip="Close"/>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="SG Tools" Margin="0,0,8,0" FontWeight="SemiBold"
+                                   Foreground="{StaticResource SG.Accent}"/>
+                        <TextBlock Text="PT drawing setup" FontWeight="SemiBold"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <StackPanel Margin="16,12,16,16" Width="640">
+                <!-- Which drawing this setup is for -->
+                <TextBlock x:Name="drawing_text" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                <TextBlock Foreground="{StaticResource SG.Muted}" TextWrapping="Wrap" Margin="0,2,0,0"
+                           Text="Asked once per drawing, then remembered. Shift+click the button to change it."/>
+
+                <!-- The layers of each family: one row per family -->
+                <Grid Margin="0,12,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="80"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Grid.Resources>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource SG.Label}">
+                            <Setter Property="VerticalAlignment" Value="Center"/>
+                            <Setter Property="Margin" Value="0,4,8,4"/>
+                        </Style>
+                        <Style TargetType="ComboBox">
+                            <Setter Property="Margin" Value="0,4,8,4"/>
+                            <Setter Property="Padding" Value="6,4"/>
+                        </Style>
+                    </Grid.Resources>
+
+                    <TextBlock Grid.Column="1" Text="Tendon lines"/>
+                    <TextBlock Grid.Column="2" Text="Support lines"/>
+                    <TextBlock Grid.Column="3" Text="Height texts"/>
+
+                    <TextBlock Grid.Row="1" Text="Banded"/>
+                    <ComboBox Grid.Row="1" Grid.Column="1" x:Name="banded_tendon"/>
+                    <ComboBox Grid.Row="1" Grid.Column="2" x:Name="banded_support"/>
+                    <ComboBox Grid.Row="1" Grid.Column="3" x:Name="banded_height" Margin="0,4,0,4"/>
+
+                    <TextBlock Grid.Row="2" Text="Uniform"/>
+                    <ComboBox Grid.Row="2" Grid.Column="1" x:Name="uniform_tendon"/>
+                    <ComboBox Grid.Row="2" Grid.Column="2" x:Name="uniform_support"/>
+                    <ComboBox Grid.Row="2" Grid.Column="3" x:Name="uniform_height" Margin="0,4,0,4"/>
+
+                    <TextBlock Grid.Row="3" Text="Beam"/>
+                    <ComboBox Grid.Row="3" Grid.Column="1" x:Name="beam_tendon"/>
+                    <ComboBox Grid.Row="3" Grid.Column="2" x:Name="beam_support"/>
+                    <ComboBox Grid.Row="3" Grid.Column="3" x:Name="beam_height" Margin="0,4,0,4"/>
+                </Grid>
+                <TextBlock Foreground="{StaticResource SG.Muted}" TextWrapping="Wrap" Margin="0,2,0,0"
+                           Text="Choose (none) as the tendon layer to skip a family."/>
+
+                <!-- The anchor heights, the level and the heights -->
+                <Grid Margin="0,12,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="300"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <Grid.Resources>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource SG.Label}">
+                            <Setter Property="VerticalAlignment" Value="Center"/>
+                            <Setter Property="Margin" Value="0,4,8,4"/>
+                        </Style>
+                        <Style TargetType="TextBox" BasedOn="{StaticResource SG.TextBox}">
+                            <Setter Property="Margin" Value="0,4,0,4"/>
+                        </Style>
+                        <Style TargetType="ComboBox">
+                            <Setter Property="Margin" Value="0,4,0,4"/>
+                            <Setter Property="Padding" Value="6,4"/>
+                        </Style>
+                    </Grid.Resources>
+
+                    <TextBlock Grid.Row="0" Text="CGS texts (anchor heights)"/>
+                    <ComboBox Grid.Row="0" Grid.Column="1" x:Name="cgs_combo"/>
+                    <TextBlock Grid.Row="1" Text="Level of the slab"/>
+                    <ComboBox Grid.Row="1" Grid.Column="1" x:Name="level_combo"/>
+                    <TextBlock Grid.Row="2" Text="Slab soffit below the level"/>
+                    <TextBox Grid.Row="2" Grid.Column="1" x:Name="soffit_box"/>
+                    <TextBlock Grid.Row="3" Text="Beam soffit below the slab soffit"/>
+                    <TextBox Grid.Row="3" Grid.Column="1" x:Name="beam_box"/>
+                    <TextBlock Grid.Row="4" Text="Added to a chair height to get the CGS"/>
+                    <TextBox Grid.Row="4" Grid.Column="1" x:Name="cgs_add_box"/>
+                </Grid>
+
+                <!-- Problems: hidden when there are none -->
+                <Border x:Name="problem_box" Background="{StaticResource SG.ProblemBack}"
+                        CornerRadius="4" Padding="10,8" Margin="0,12,0,0" Visibility="Collapsed">
+                    <TextBlock x:Name="problem_text" Foreground="{StaticResource SG.ProblemInk}"
+                               TextWrapping="Wrap"/>
+                </Border>
+
+                <!-- Buttons -->
+                <DockPanel Margin="0,16,0,0" LastChildFill="False">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource SG.PrimaryButton}"
+                            Content="OK" Click="ok_clicked" Margin="8,0,0,0" MinWidth="80"/>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource SG.Button}"
+                            Content="Cancel" Click="cancel_clicked" MinWidth="80"/>
+                </DockPanel>
+            </StackPanel>
+        </DockPanel>
+    </Border>
+</Window>
