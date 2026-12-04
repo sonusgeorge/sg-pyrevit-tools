@@ -19,6 +19,8 @@ UNIT_NAMES = {
     5: "centimetres", 6: "metres",
 }
 MILLIMETRES = 4
+# How many millimetres one drawing unit is, for each $INSUNITS number.
+MM_PER_UNIT = {1: 25.4, 2: 304.8, 4: 1.0, 5: 10.0, 6: 1000.0}
 
 
 class Path(object):
@@ -51,6 +53,15 @@ class Drawing(object):
         names = set(p.layer for p in self.paths)
         names.update(t.layer for t in self.texts)
         return sorted(names)
+
+    def converted(self, convert):
+        """A copy with every point passed through convert((x, y)) -> (x, y),
+        for example to change the units or follow a link's position."""
+        copy = Drawing()
+        copy.units = self.units
+        copy.paths = [Path(p.layer, [convert(q) for q in p.points]) for p in self.paths]
+        copy.texts = [Text(t.layer, t.value, convert(t.point)) for t in self.texts]
+        return copy
 
 
 def read_pairs(file_path):
