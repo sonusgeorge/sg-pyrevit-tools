@@ -5,7 +5,11 @@
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ResizeMode="NoResize" ShowInTaskbar="False"
         SizeToContent="WidthAndHeight"
-        WindowStartupLocation="CenterOwner">
+        WindowStartupLocation="Manual"
+        Loaded="window_loaded">
+
+    <!-- The window opens at the right of Revit's drawing area, so the plan
+         on the left can show the point chosen in the heights table. -->
 
     <!-- The white card, the same as the other SG Tools windows. -->
     <Border Style="{StaticResource SG.WindowFrame}" Margin="24"
@@ -127,7 +131,7 @@
                 <DockPanel Grid.Row="1" Grid.Column="2" Margin="0,12,0,0">
                     <TextBlock DockPanel.Dock="Top" Style="{StaticResource SG.Label}" Text="Heights along the line"/>
                     <TextBlock DockPanel.Dock="Top" Foreground="{StaticResource SG.Muted}" TextWrapping="Wrap" Margin="0,2,0,6"
-                               Text="Double-click a cell (or click it and type) to change it. A pink cell is a missing height. Distances are measured from the start of the line."/>
+                               Text="Click a point to see it in the plan, ringed in orange, with the texts its height comes from. Pink: no height on the drawing. Amber: the drawing has heights that disagree; pick one below the table. Double-click a cell (or click it and type) to change it. Distances are measured from the start of the line."/>
 
                     <!-- Several lines: which line's points the table shows -->
                     <DockPanel x:Name="line_row" DockPanel.Dock="Top" Margin="0,0,0,6">
@@ -143,6 +147,17 @@
                                 Click="remove_point" Margin="8,0,0,0" MinWidth="100"/>
                     </StackPanel>
 
+                    <!-- An amber point: one button for each height written there.
+                         Hidden for other points. -->
+                    <Border x:Name="choice_box" DockPanel.Dock="Bottom" Visibility="Collapsed"
+                            Background="#FDF0D5" CornerRadius="4" Padding="10,6" Margin="0,6,0,0">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Top" Foreground="#7A4A00" TextWrapping="Wrap" Margin="0,0,0,4"
+                                       Text="The drawing has these heights here. Click one to use it:"/>
+                            <WrapPanel x:Name="choice_panel"/>
+                        </DockPanel>
+                    </Border>
+
                     <!-- Last in the DockPanel, so it fills the space left -->
                     <DataGrid x:Name="heights_grid" MinHeight="150" MaxHeight="480"
                               AutoGenerateColumns="False" HeadersVisibility="Column"
@@ -152,8 +167,11 @@
                               GridLinesVisibility="Horizontal" RowHeight="28"
                               Background="{StaticResource SG.Surface}"
                               BorderBrush="{StaticResource SG.Line}" BorderThickness="1"
-                              HorizontalGridLinesBrush="{StaticResource SG.Line}">
+                              HorizontalGridLinesBrush="{StaticResource SG.Line}"
+                              SelectionChanged="point_selected">
                         <DataGrid.Resources>
+                            <!-- Amber: heights on the drawing that disagree -->
+                            <SolidColorBrush x:Key="ChooseBack" Color="#FCE3B0"/>
                             <Style x:Key="PointText" TargetType="TextBlock">
                                 <Setter Property="Margin" Value="6,0"/>
                                 <Setter Property="VerticalAlignment" Value="Center"/>
@@ -189,13 +207,21 @@
                                                 Width="130" ElementStyle="{StaticResource PointText}"/>
                             <DataGridTextColumn Header="Height" Binding="{Binding Height}"
                                                 Width="100" ElementStyle="{StaticResource PointText}">
-                                <!-- A missing height is pink -->
+                                <!-- A missing height is pink; amber when the drawing
+                                     has heights that disagree (the later trigger wins) -->
                                 <DataGridTextColumn.CellStyle>
                                     <Style TargetType="DataGridCell" BasedOn="{StaticResource PointCell}">
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding Height}" Value="">
                                                 <Setter Property="Background" Value="{StaticResource SG.ProblemBack}"/>
                                             </DataTrigger>
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding Height}" Value=""/>
+                                                    <Condition Binding="{Binding State}" Value="choose"/>
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter Property="Background" Value="{StaticResource ChooseBack}"/>
+                                            </MultiDataTrigger>
                                         </Style.Triggers>
                                     </Style>
                                 </DataGridTextColumn.CellStyle>

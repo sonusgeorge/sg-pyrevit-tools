@@ -29,6 +29,11 @@ ARC_STEP = math.radians(2.0)
 # A leader that does not name its text belongs to the nearest text, if it
 # ends this many text heights or less from where that text is placed.
 LEADER_REACH = 5.0
+# How wide a letter is, in text heights, and how far apart lines of a
+# multi-line text are, in text heights. Only for drawing a ring around a
+# text, so a rough size is enough.
+LETTER_WIDTH = 0.8
+LINE_SPACING = 1.67
 
 
 class Path(object):
@@ -42,15 +47,20 @@ class Path(object):
 class Text(object):
     """A piece of text: its layer, what it says, and where it is.
     A text with a leader also has 'arrow': the point its arrow points
-    at, which is where the text belongs."""
+    at, which is where the text belongs. 'middle' and 'size' say roughly
+    where its letters are: a circle of radius 'size' around 'middle'
+    holds them."""
 
-    def __init__(self, layer, value, point, handle=None, height=0.0, arrow=None):
+    def __init__(self, layer, value, point, handle=None, height=0.0, arrow=None,
+                 middle=None, size=0.0):
         self.layer = layer
         self.value = value
         self.point = point  # (x, y)
         self.handle = handle  # the file's own name for the text, or None
         self.height = height  # the height of its letters, in drawing units
         self.arrow = arrow  # (x, y), or None if it has no leader
+        self.middle = middle if middle is not None else point
+        self.size = size
 
     def target(self):
         """Where the text belongs: where its leader points, if it has
@@ -90,8 +100,12 @@ class Drawing(object):
         copy = Drawing()
         copy.units = self.units
         copy.paths = [Path(p.layer, [convert(q) for q in p.points]) for p in self.paths]
-        copy.texts = [Text(t.layer, t.value, convert(t.point), t.handle, t.height,
-                           None if t.arrow is None else convert(t.arrow))
+        # How much longer a length becomes, for the text sizes.
+        a, b = convert((0.0, 0.0)), convert((1.0, 0.0))
+        scale = math.hypot(b[0] - a[0], b[1] - a[1])
+        copy.texts = [Text(t.layer, t.value, convert(t.point), t.handle, t.height * scale,
+                           None if t.arrow is None else convert(t.arrow),
+                           convert(t.middle), t.size * scale)
                       for t in self.texts]
         copy.leaders = [Leader(l.layer, [convert(q) for q in l.points], l.text_handle)
                         for l in self.leaders]
@@ -149,6 +163,20 @@ def all_points(data):
         elif c == 20:
             points.append((x, float(value)))
     return points
+
+
+def text_box(insert, lines, height, angle, fx, fy):
+    """Roughly where the middle of a written text is, and the radius of a
+    circle around it that holds its letters. insert: the point the text
+    is placed by. fx: where that point is along the text (0 at its start,
+    0.5 in its middle, 1 at its end); fy: where it is up the text (0 at
+    its bottom, 1 at its top). angle: the text's direction, in radians."""
+    width = LETTER_WIDTH * height * max([len(line) for line in lines] + [1])
+    tall = height * (1 + LINE_SPACING * (len(lines) - 1))
+    along, up = (0.5 - fx) * width, (0.5 - fy) * tall
+    c, s = math.cos(angle), math.sin(angle)
+    middle = (insert[0] + c * along - s * up, insert[1] + s * along + c * up)
+    return middle, 0.5 * math.hypot(width, tall) + 0.3 * height
 
 
 def ocs(data, points):
@@ -225,6 +253,7 @@ def multileader_texts(layer, data):
     markers: CONTEXT_DATA{ ... }, inside it LEADER{ ... }, and inside that
     LEADER_LINE{ ... }, whose first point is the arrow tip."""
     value = location = height = None
+    direction = (1.0, 0.0)
     arrows = []
     part = []  # the markers we are inside, outermost first
     line = None  # the points of the leader line being read
@@ -254,6 +283,10 @@ def multileader_texts(layer, data):
                 x = float(v)
             elif c == 22:
                 location = (x, float(v))
+            elif c == 13:
+                dx = float(v)
+            elif c == 23:
+                direction = (dx, float(v))
         elif where == "LEADER_LINE{":
             if c == 10:
                 x = float(v)
@@ -261,10 +294,14 @@ def multileader_texts(layer, data):
                 line.append((x, float(v)))
     if value is None or location is None:
         return []  # no text: for example a multileader with a block
-    value = clean_mtext(value)
-    if not arrows:
-        return [Text(layer, value, location, height=height or 0.0)]
-    return [Text(layer, value, location, height=height or 0.0, arrow=arrow) for arrow in arrows]
+    lines = [clean_mtext(line) for line in value.split("\\P")]
+    height = height or 0.0
+    # The text hangs down from its location (its top left corner).
+    middle, size = text_box(location, lines, height,
+                            math.atan2(direction[1], direction[0]), 0.0, 1.0)
+    return [Text(layer, " ".join(lines), location, height=height, arrow=arrow,
+                 middle=middle, size=size)
+            for arrow in (arrows or [None])]
 
 
 def join_leaders(drawing):
@@ -346,17 +383,46 @@ def read(file_path):
 
         elif kind == "TEXT":
             # A text that is not left-aligned is placed by its second point.
-            justified = first(data, 72, "0") != "0" or first(data, 73, "0") != "0"
+            # 72 says how it is aligned along (0 left, 1 centre, 2 right,
+            # 3 and 5 stretched between its points, 4 middle), 73 up (0 on
+            # its base line, 1 bottom, 2 middle, 3 top). 50 is its angle.
+            value, height = first(data, 1, ""), float(first(data, 40, "0"))
+            across, up = int(first(data, 72, "0")), int(first(data, 73, "0"))
+            justified = across != 0 or up != 0
             where = point(data, 11, 21) if justified else point(data, 10, 20)
-            drawing.texts.append(Text(layer, first(data, 1, ""), ocs(data, [where])[0],
-                                      first(data, 5), float(first(data, 40, "0"))))
+            angle = math.radians(float(first(data, 50, "0")))
+            if across in (3, 5):
+                a, b = point(data, 10, 20), point(data, 11, 21)
+                middle, size = text_box(((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0), [value],
+                                        height, math.atan2(b[1] - a[1], b[0] - a[0]), 0.5, 0.0)
+            else:
+                fx = {1: 0.5, 2: 1.0, 4: 0.5}.get(across, 0.0)
+                fy = 0.5 if across == 4 else {2: 0.5, 3: 1.0}.get(up, 0.0)
+                middle, size = text_box(where, [value], height, angle, fx, fy)
+            where, middle = ocs(data, [where, middle])
+            drawing.texts.append(Text(layer, value, where, first(data, 5), height,
+                                      middle=middle, size=size))
 
         elif kind == "MTEXT":
             # Long text is split into pieces: code 3 for each full piece,
-            # then code 1 for the last one.
-            value = "".join(v for c, v in data if c == 3) + first(data, 1, "")
-            drawing.texts.append(Text(layer, clean_mtext(value), point(data, 10, 20),
-                                      first(data, 5), float(first(data, 40, "0"))))
+            # then code 1 for the last one. "\\P" starts a new line.
+            raw = "".join(v for c, v in data if c == 3) + first(data, 1, "")
+            lines = [clean_mtext(line) for line in raw.split("\\P")]
+            height = float(first(data, 40, "0"))
+            # 71 says which point of the text it is placed by: 1 top left,
+            # 2 top centre ... 9 bottom right. 11/21 is its direction; if
+            # not given, 50 is its angle in degrees.
+            place_by = min(max(int(first(data, 71, "1")), 1), 9)
+            fx = [0.0, 0.5, 1.0][(place_by - 1) % 3]
+            fy = [1.0, 0.5, 0.0][(place_by - 1) // 3]
+            if first(data, 11) is not None:
+                angle = math.atan2(float(first(data, 21, "0")), float(first(data, 11)))
+            else:
+                angle = math.radians(float(first(data, 50, "0")))
+            where = point(data, 10, 20)
+            middle, size = text_box(where, lines, height, angle, fx, fy)
+            drawing.texts.append(Text(layer, " ".join(lines), where, first(data, 5), height,
+                                      middle=middle, size=size))
 
         elif kind in ("MULTILEADER", "MLEADER"):
             drawing.texts += multileader_texts(layer, data)

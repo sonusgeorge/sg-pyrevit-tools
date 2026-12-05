@@ -170,26 +170,42 @@ def drawing_to_model(link, drawing, layers):
 
 # ---------------------------------------------------------------- highlight
 
-HIGHLIGHT_COLOR = DB.Color(15, 118, 110)  # the SG Tools teal
-HIGHLIGHT_WEIGHT = 10  # a heavy pen: 1 is the thinnest, 16 the heaviest
+TEAL = DB.Color(15, 118, 110)  # the SG Tools teal: picked lines
+ORANGE = DB.Color(234, 88, 12)  # the point shown, and the texts it comes from
 PLAN_VIEWS = [DB.ViewType.FloorPlan, DB.ViewType.CeilingPlan,
               DB.ViewType.EngineeringPlan, DB.ViewType.AreaPlan]
+SHOW_WIDTH = 8000.0  # mm: a point is shown with this much of the plan around it
+SHOW_MARGIN = 1500.0  # mm: space kept around the point and its texts
+FREE_PART = 150  # pixels: a part of the view narrower than this is not used
+
+
+def pen(color, weight):
+    """How the highlight lines are drawn: a colour and a pen weight (1 is
+    the thinnest, 16 the heaviest)."""
+    settings = DB.OverrideGraphicSettings()
+    settings.SetProjectionLineColor(color)
+    settings.SetProjectionLineWeight(weight)
+    return settings
 
 
 class Highlight(object):
-    """Shows the picked tendon lines in the active view as heavy teal
-    detail lines over the linked drawing. Revit cannot highlight one line
-    of a linked CAD file (only the whole link), so the tool draws its own.
+    """Draws over the linked drawing in the active plan view: the picked
+    tendon lines in heavy teal, and the point chosen in the heights table
+    (with the texts its height comes from) in orange. Revit cannot
+    highlight one line of a linked CAD file (only the whole link), so the
+    tool draws its own detail lines.
 
-    The detail lines are made inside a transaction group, and close()
-    rolls the group back: nothing stays in the model and nothing goes in
-    the undo list. Works in plan views; in other views it does nothing."""
+    They are made inside a transaction group, and close() rolls the group
+    back: nothing stays in the model and nothing goes in the undo list.
+    close() also puts the view's zoom back. In other views it does nothing."""
 
     def __init__(self, doc, uidoc):
         self.doc = doc
         self.uidoc = uidoc
         self.view = doc.ActiveView
-        self.shown = {}  # key -> the ids of its detail lines
+        self.shown = {}  # line key -> the ids of its detail lines
+        self.marks = []  # the ids of the orange detail lines
+        self.zoom = None  # the view's zoom before the tool moved it
         level = getattr(self.view, "GenLevel", None)
         self.group = None
         if self.view.ViewType in PLAN_VIEWS and level is not None:
@@ -198,38 +214,84 @@ class Highlight(object):
             self.group.Start()
 
     def show(self, lines):
-        """Show exactly these lines: {key: [(x, y), ...] in mm}. A line
-        already shown stays; a shown line not given is taken away."""
+        """Show exactly these lines in teal: {key: [(x, y), ...] in mm}. A
+        line already shown stays; a shown line not given is taken away."""
         if self.group is None:
             return
         gone = [key for key in self.shown if key not in lines]
         new = [(key, points) for key, points in lines.items() if key not in self.shown]
         if not gone and not new:
             return
+
+        def work():
+            for key in gone:
+                self.delete(self.shown.pop(key))
+            settings = pen(TEAL, 10)
+            for key, points in new:
+                self.shown[key] = [self.draw(DB.Line.CreateBound(a, b), settings)
+                                   for a, b in self.pieces(points)]
+        self.change(work)
+
+    def mark(self, points, texts, covered=None):
+        """Show points (x, y) in mm with an orange ring and cross, and ring
+        each text: (middle x, middle y, radius) in mm. The view first pans
+        and zooms so all of them show in the part of the view the window
+        does not cover. covered: the window's (left, top, right, bottom)
+        on the screen, in pixels. With no points and no texts, it only
+        takes the old marks away."""
+        if self.group is None or not (points or texts or self.marks):
+            return
+        places = list(points) + [(x, y) for x, y, _ in texts]
+        width = self.look_at(places, covered) if places else None
+        size = (width or SHOW_WIDTH) * 0.015  # the ring: about 1.5% of what shows
+
+        def work():
+            self.delete(self.marks)
+            self.marks = []
+            heavy, light = pen(ORANGE, 9), pen(ORANGE, 5)
+            for x, y in points:
+                self.marks += self.ring(x, y, size, heavy)
+                for dx, dy in ((1, 1), (1, -1)):  # a cross in the ring
+                    a = DB.XYZ((x - dx * size) / MM, (y - dy * size) / MM, self.z)
+                    b = DB.XYZ((x + dx * size) / MM, (y + dy * size) / MM, self.z)
+                    self.marks.append(self.draw(DB.Line.CreateBound(a, b), heavy))
+            for x, y, radius in texts:
+                self.marks += self.ring(x, y, max(radius, size * 0.5), light)
+        self.change(work)
+
+    # ------------------------------------------------ drawing
+
+    def change(self, work):
+        """Run work() in its own transaction, inside the group. The
+        highlight is only a help: if Revit refuses it, take it all away
+        and go on without it."""
         transaction = DB.Transaction(self.doc, "PT Tendons: highlight")
         transaction.Start()
         try:
-            for key in gone:
-                self.doc.Delete(List[DB.ElementId](self.shown.pop(key)))
-            settings = DB.OverrideGraphicSettings()
-            settings.SetProjectionLineColor(HIGHLIGHT_COLOR)
-            settings.SetProjectionLineWeight(HIGHLIGHT_WEIGHT)
-            for key, points in new:
-                ids = []
-                for a, b in self.pieces(points):
-                    curve = self.doc.Create.NewDetailCurve(self.view, DB.Line.CreateBound(a, b))
-                    self.view.SetElementOverrides(curve.Id, settings)
-                    ids.append(curve.Id)
-                self.shown[key] = ids
+            work()
             transaction.Commit()
         except Exception:
-            # The highlight is only a help: if Revit refuses it, take it
-            # all away and go on without it.
             if transaction.GetStatus() == DB.TransactionStatus.Started:
                 transaction.RollBack()
             self.close()
             return
         self.uidoc.RefreshActiveView()  # draw them now, not when Revit is idle
+
+    def draw(self, curve, settings):
+        line = self.doc.Create.NewDetailCurve(self.view, curve)
+        self.view.SetElementOverrides(line.Id, settings)
+        return line.Id
+
+    def delete(self, ids):
+        if ids:
+            self.doc.Delete(List[DB.ElementId](ids))
+
+    def ring(self, x, y, radius, settings):
+        """A circle (as two half circles) around (x, y), in mm."""
+        middle = DB.XYZ(x / MM, y / MM, self.z)
+        return [self.draw(DB.Arc.Create(middle, radius / MM, start, start + math.pi,
+                                        DB.XYZ.BasisX, DB.XYZ.BasisY), settings)
+                for start in (0.0, math.pi)]
 
     def pieces(self, points):
         """The straight pieces between the points, in feet, leaving out
@@ -241,12 +303,71 @@ class Highlight(object):
                 kept.append(p)
         return list(zip(kept, kept[1:]))
 
+    # ------------------------------------------------ the view
+
+    def ui_view(self):
+        for ui_view in self.uidoc.GetOpenUIViews():
+            if ui_view.ViewId == self.view.Id:
+                return ui_view
+        return None
+
+    def look_at(self, places, covered):
+        """Pan and zoom the view so these (x, y) points in mm show in the
+        biggest part of the view the window does not cover, with at least
+        SHOW_WIDTH of the plan across it. Returns the width shown there,
+        in mm (None if the view could not be moved)."""
+        ui_view = self.ui_view()
+        if ui_view is None:
+            return None
+        if self.zoom is None:
+            self.zoom = list(ui_view.GetZoomCorners())  # to put back in close()
+        box = ui_view.GetWindowRectangle()  # the view on the screen, in pixels
+        left, top, right, bottom = [float(v) for v in (box.Left, box.Top, box.Right, box.Bottom)]
+
+        # The part of the view to use: beside, above or below the window.
+        free = (left, top, right, bottom)
+        if covered:
+            cl, ct, cr, cb = covered
+            parts = [(left, top, min(cl, right), bottom), (max(cr, left), top, right, bottom),
+                     (left, top, right, min(ct, bottom)), (left, max(cb, top), right, bottom)]
+            parts = [p for p in parts if p[2] - p[0] >= FREE_PART and p[3] - p[1] >= FREE_PART]
+            if parts:
+                free = max(parts, key=lambda p: (p[2] - p[0]) * (p[3] - p[1]))
+
+        # The points in the view's own directions (across and up), in feet.
+        across, up = self.view.RightDirection, self.view.UpDirection
+        xyz = [DB.XYZ(x / MM, y / MM, 0) for x, y in places]
+        us = [p.DotProduct(across) for p in xyz]
+        vs = [p.DotProduct(up) for p in xyz]
+        margin = SHOW_MARGIN / MM
+        need_u = max(max(us) - min(us) + 2 * margin, SHOW_WIDTH / MM)
+        need_v = max(vs) - min(vs) + 2 * margin
+        pixels = min((free[2] - free[0]) / need_u, (free[3] - free[1]) / need_v)  # per foot
+
+        # Put the middle of the points at the middle of the free part.
+        mid_u, mid_v = (max(us) + min(us)) / 2.0, (max(vs) + min(vs)) / 2.0
+        view_u = mid_u - ((free[0] + free[2]) / 2.0 - (left + right) / 2.0) / pixels
+        view_v = mid_v + ((free[1] + free[3]) / 2.0 - (top + bottom) / 2.0) / pixels
+        half_u, half_v = (right - left) / 2.0 / pixels, (bottom - top) / 2.0 / pixels
+
+        def corner(u, v):
+            return across * u + up * v + DB.XYZ(0, 0, self.z)
+        ui_view.ZoomAndCenterRectangle(corner(view_u - half_u, view_v - half_v),
+                                       corner(view_u + half_u, view_v + half_v))
+        return (free[2] - free[0]) / pixels * MM
+
     def close(self):
-        """Take every highlight away again."""
+        """Take every highlight away again, and put the zoom back."""
         if self.group is not None and self.group.HasStarted():
             self.group.RollBack()
         self.group = None
         self.shown = {}
+        self.marks = []
+        if self.zoom is not None:
+            ui_view = self.ui_view()
+            if ui_view is not None:
+                ui_view.ZoomAndCenterRectangle(self.zoom[0], self.zoom[1])
+            self.zoom = None
 
 
 # ---------------------------------------------------------------- solids

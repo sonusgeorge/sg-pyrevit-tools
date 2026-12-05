@@ -93,20 +93,20 @@ def support_heights(supports, texts, problems, read_value=first_number):
     return heights, found
 
 
-def why_no_height(pairs, where):
-    """Why a support line has no height, with each text it was given, so
-    the texts can be found on the drawing. pairs: its (number, text) pairs."""
+def written(pairs):
+    """The texts of (number, text) pairs as words, for example
+    "'75' or '50' (by a leader)"."""
+    return " or ".join("'{}'{}".format(text.value.strip(),
+                                       "" if text.arrow is None else " (by a leader)")
+                       for _, text in pairs)
+
+
+def why_no_height(pairs):
+    """Why a support line has no height. pairs: its (number, text) pairs.
+    (The window can show where the point and its texts are.)"""
     if not pairs:
-        return "no height text on the support line at {}".format(place(where))
-    texts = []
-    for _, text in pairs:
-        if text.arrow is None:
-            texts.append("'{}' at {}".format(text.value.strip(), place(text.point)))
-        else:
-            texts.append("'{}' written at {} with a leader to here".format(
-                text.value.strip(), place(text.point)))
-    return "{} height texts that disagree on the support line at {}: {}".format(
-        len(pairs), place(where), "; ".join(texts))
+        return "no height text on this support line"
+    return "texts disagree: " + written(pairs)
 
 
 def crossings(tendon, supports):
@@ -156,20 +156,26 @@ def share_cgs_texts(drawing, families):
     return shared
 
 
-def anchor_cgs(end, cgs_texts, read_value=first_number):
-    """Step 5.4: the CGS at a tendon end, from its family's CGS texts within
-    ANCHOR_REACH. Returns (number in mm, None), or (None, the reason)."""
-    values = {}
+def near_cgs(end, cgs_texts, read_value=first_number):
+    """The (number, text) pairs of the CGS texts within ANCHOR_REACH of a
+    tendon end."""
+    pairs = []
     for text in cgs_texts:
         value = read_value(text.value)
         if value is not None and distance(text.target(), end) <= ANCHOR_REACH:
-            values[round(value, 3)] = text.value
+            pairs.append((value, text))
+    return pairs
+
+
+def anchor_cgs(pairs):
+    """Step 5.4: the CGS at a tendon end, from its CGS texts (from
+    near_cgs). Returns (number in mm, None), or (None, the reason)."""
+    values = set(round(value, 3) for value, _ in pairs)
     if not values:
-        return None, "no CGS text near the tendon end at {}".format(place(end))
+        return None, "no CGS text near this end"
     if len(values) > 1:
-        found = ", ".join("'{}'".format(values[v]) for v in sorted(values))
-        return None, "CGS texts that disagree ({}) near the tendon end at {}".format(found, place(end))
-    return list(values)[0], None
+        return None, "CGS texts disagree: " + written(pairs)
+    return pairs[0][0], None
 
 
 def reading_order(path):
@@ -212,29 +218,41 @@ class Family(object):
         """The heights along one tendon line, as written on the drawing.
         Returns rows [distance along the line, value in mm or None, kind,
         why it is missing], where kind is "CGS" (an anchor) or "chair"."""
+        return self.profile_details(path)[0]
+
+    def profile_details(self, path):
+        """The profile rows, and for each row the (number, text) pairs of
+        the texts on the drawing its height comes from (two or more that
+        disagree when the height is missing for that reason)."""
         hits, length = crossings(path, self.supports)
         start, end = path.points[0], path.points[-1]
-        rows = []
+        rows, sources = [], []
 
         # Step 5.4: the anchor at the start.
-        cgs, why = anchor_cgs(start, self.cgs_texts, self.read_value)
+        pairs = near_cgs(start, self.cgs_texts, self.read_value)
+        cgs, why = anchor_cgs(pairs)
         rows.append([0.0, cgs, "CGS", why])
+        sources.append(pairs)
 
         # Step 5.3: a height at every support line it crosses.
         if not hits:
             rows.append([length / 2, None, "chair", "it crosses no support line"])
+            sources.append([])
         for along, (x, y), s in hits:
             if along < SAME_POINT or along > length - SAME_POINT:
                 continue  # on an anchor: the anchor's CGS is used there
             why = None
             if self.heights[s] is None:
-                why = why_no_height(self.found[s], (x, y))
+                why = why_no_height(self.found[s])
             rows.append([along, self.heights[s], "chair", why])
+            sources.append(self.found[s])
 
         # The anchor at the end.
-        cgs, why = anchor_cgs(end, self.cgs_texts, self.read_value)
+        pairs = near_cgs(end, self.cgs_texts, self.read_value)
+        cgs, why = anchor_cgs(pairs)
         rows.append([length, cgs, "CGS", why])
-        return rows
+        sources.append(pairs)
+        return rows, sources
 
 
 def heights_above_level(rows, base, cgs_add):

@@ -30,12 +30,16 @@ Good to know:
 - Each family has its own CGS layer; families may share one.
 - Heights in feet and fractional inches (4 3/8") are understood.
 - A missing height is never guessed: it shows as a pink cell in
-  the heights table for you to fill in.
+  the heights table for you to fill in. An amber cell is a point
+  where the drawing's heights disagree: pick one of them below
+  the table.
+- Click a point in the heights table to see it in the plan,
+  ringed in orange, with the texts its height comes from.
 - Picked lines turn teal in plan views.
 - Shift+click to choose the layers, level and heights again.
 - Each OK is one undo step (Ctrl+Z).
 ____________________________________________________________________
-Version 1.1 (December 2026). Tested in Revit 2027.
+Version 1.2 (December 2026). Tested in Revit 2027.
 Press F1 for the full guide."""
 __title__ = "PT\nTendons"
 __author__ = "Sonu George"
@@ -53,11 +57,17 @@ from sgtools.banner import PickBanner
 
 import clr
 clr.AddReference("System.Data")
+clr.AddReference("System.Drawing")
+clr.AddReference("System.Windows.Forms")
 clr.AddReference("PresentationFramework")
+clr.AddReference("PresentationCore")
 from System import DBNull
 from System.Data import DataTable
-from System.Windows import SystemParameters, Visibility
-from System.Windows.Controls import DataGridEditingUnit
+from System.Drawing import Rectangle as ScreenRectangle
+from System.Windows import SystemParameters, Thickness, Visibility
+from System.Windows.Controls import Button, DataGridEditingUnit
+from System.Windows.Forms import Screen
+from System.Windows.Media import VisualTreeHelper
 
 doc = revit.doc
 uidoc = revit.uidoc
@@ -380,36 +390,77 @@ ALL_LINES = "All picked lines"
 WARN = u"⚠ "  # the warning sign before a line with missing heights
 
 
-def point_texts(row):
-    """One height point as the four texts of a table row:
-    distance, height (empty when missing), type, note."""
+# The texts of one height point, in this order. "Sources" (not shown in
+# the table) are the texts on the drawing its height comes from, as JSON.
+POINT_COLUMNS = ("Distance", "Height", "Type", "Note", "Sources")
+
+
+def source_texts(pairs):
+    """The (number, text) pairs a height comes from, as JSON for the
+    table: each text's height in mm, what it says, roughly where its
+    letters are (middle and size, in mm) and whether it has a leader."""
+    if not pairs:
+        return ""
+    return json.dumps([{"mm": value, "text": text.value.strip(),
+                        "at": [text.middle[0], text.middle[1]], "size": text.size,
+                        "leader": text.arrow is not None} for value, text in pairs])
+
+
+def sources_of(texts):
+    """The source texts of a point back from its JSON (a list of dicts)."""
+    return json.loads(texts) if texts else []
+
+
+def choices(sources):
+    """The different heights written for a point, as [mm, by a leader],
+    in the order they were found."""
+    found = []
+    for source in sources:
+        same = [c for c in found if abs(c[0] - source["mm"]) < 0.001]
+        if same:
+            same[0][1] = same[0][1] or source["leader"]
+        else:
+            found.append([source["mm"], source["leader"]])
+    return found
+
+
+def point_texts(row, pairs=None):
+    """One height point as the texts of a table row: distance, height
+    (empty when missing), type, note and its source texts."""
     along, value, kind, note = row
     return [ptrevit.show(doc, along),
             "" if value is None else ptrevit.show(doc, value),
             "CGS" if kind == "CGS" else "Chair",
-            note or ""]
+            note or "",
+            source_texts(pairs)]
 
 
 def make_table(points):
-    """A table (System.Data.DataTable) the grid can show and edit,
-    one row per height point, numbered from 1."""
+    """A table (System.Data.DataTable) the grid can show and edit, one
+    row per height point, numbered from 1. "State" is "choose" when the
+    drawing has heights that disagree for the point (an amber cell)."""
     table = DataTable()
-    for name in ("Number", "Distance", "Height", "Type", "Note"):
+    for name in ("Number",) + POINT_COLUMNS + ("State",):
         table.Columns.Add(name)
     for number, texts in enumerate(points, 1):
         row = table.NewRow()
         row["Number"] = str(number)
-        row["Distance"], row["Height"], row["Type"], row["Note"] = texts
+        for name, text in zip(POINT_COLUMNS, texts):
+            row[name] = text
+        row["State"] = "choose" if len(choices(sources_of(texts[4]))) > 1 else ""
         table.Rows.Add(row)
     return table
 
 
+def cell(row, name):
+    """The text in one cell of a table row ("" if empty)."""
+    value = row[name]
+    return "" if value is None or value is DBNull.Value else str(value).strip()
+
+
 def table_points(table):
-    """The table's rows back as lists of four texts."""
-    def text(value):
-        return "" if value is None or value is DBNull.Value else str(value).strip()
-    return [[text(row[name]) for name in ("Distance", "Height", "Type", "Note")]
-            for row in table.Rows]
+    """The table's rows back as lists of texts (see POINT_COLUMNS)."""
+    return [[cell(row, name) for name in POINT_COLUMNS] for row in table.Rows]
 
 
 def same_points(a, b):
@@ -423,12 +474,19 @@ class BundleWindow(forms.WPFWindow):
     on the layer) or None (closed). 'values' holds the answers, and
     'rows_by_line' the height points of each line, in the order of datas."""
 
-    def __init__(self, summary, datas, problems, anchor_labels, allow_layer):
+    def __init__(self, summary, datas, problems, anchor_labels, allow_layer,
+                 highlight=None, sources=None):
         self.merge_resource_dict(STYLES)
         forms.WPFWindow.__init__(self, "BundleWindow.xaml")
         # Never taller than the screen (above the taskbar): the middle
         # part scrolls instead, and the buttons stay in view.
         self.MaxHeight = SystemParameters.WorkArea.Height
+        # Start off-screen: window_loaded puts it at the right of the
+        # drawing area once its size is known.
+        self.Left = -10000
+        self.Top = -10000
+        self.area = __revit__.DrawingAreaExtents  # Revit's drawing area, in pixels
+        self.highlight = highlight  # shows a chosen point in the view
         self.result = None
         self.values = None
         self.rows_by_line = None
@@ -455,8 +513,12 @@ class BundleWindow(forms.WPFWindow):
         # is open. The table shows one line at a time ('current' is its
         # number, or ALL_LINES for the shared table).
         self.names = [d["name"] for d in datas]
-        self.lengths = [bundles.line_length(d["line"]) for d in datas]
-        self.points = [[point_texts(r) for r in d["rows"]] for d in datas]
+        self.lines = [d["line"] for d in datas]
+        self.lengths = [bundles.line_length(line) for line in self.lines]
+        if sources is None:
+            sources = [[[] for _ in d["rows"]] for d in datas]
+        self.points = [[point_texts(r, pairs) for r, pairs in zip(d["rows"], line_sources)]
+                       for d, line_sources in zip(datas, sources)]
         self.offer_all = len(datas) > 1 and self.lines_same()
         labels = [(WARN if any(p[1] == "" for p in points) else "") + name
                   for name, points in zip(self.names, self.points)]
@@ -470,6 +532,25 @@ class BundleWindow(forms.WPFWindow):
         self.current = ALL_LINES if self.offer_all else 0
         self.show_current()
         self.show_problems(problems)
+
+    def window_loaded(self, sender, args):
+        """Put the window at the right of Revit's drawing area (not over
+        its middle), so the plan beside it can show a chosen point."""
+        scale = VisualTreeHelper.GetDpi(self)
+        area = self.area
+        screen = Screen.FromRectangle(ScreenRectangle(
+            area.Left, area.Top, area.Right - area.Left, area.Bottom - area.Top)).WorkingArea
+        self.Left = max(screen.Left / scale.DpiScaleX, area.Right / scale.DpiScaleX - self.ActualWidth)
+        self.Top = max(screen.Top / scale.DpiScaleY,
+                       min(area.Top / scale.DpiScaleY, screen.Bottom / scale.DpiScaleY - self.ActualHeight))
+
+    def covered(self):
+        """Where the window is on the screen, in pixels: (left, top,
+        right, bottom)."""
+        scale = VisualTreeHelper.GetDpi(self)
+        return (self.Left * scale.DpiScaleX, self.Top * scale.DpiScaleY,
+                (self.Left + self.ActualWidth) * scale.DpiScaleX,
+                (self.Top + self.ActualHeight) * scale.DpiScaleY)
 
     @staticmethod
     def visible(flag):
@@ -507,7 +588,77 @@ class BundleWindow(forms.WPFWindow):
         if self.current != ALL_LINES:
             self.points[self.current] = points
         elif not same_points(points, self.shown_points):
-            self.points = [[list(p) for p in points] for _ in self.points]
+            self.points = [self.shared_into(points, own) for own in self.points]
+
+    @staticmethod
+    def shared_into(points, own):
+        """The shared table's points for one line. Where the line still
+        has a point at the same distance, it keeps its own note and source
+        texts (each line crosses its own support lines)."""
+        result = []
+        for number, point in enumerate(points):
+            point = list(point)
+            if number < len(own) and own[number][0] == point[0]:
+                point[3], point[4] = own[number][3], own[number][4]
+            result.append(point)
+        return result
+
+    def point_selected(self, sender, args):
+        """Show the chosen point in the view (on every line, in the shared
+        table) with the texts its height comes from, and offer those
+        heights when they disagree."""
+        at = self.heights_grid.SelectedIndex
+        if at < 0 or at >= self.table.Rows.Count:
+            self.show_choices([])
+            if self.highlight is not None:
+                self.highlight.mark([], [])
+            return
+        row = self.table.Rows[at]
+        distance_text = cell(row, "Distance")
+        distance = ptrevit.read(doc, distance_text)
+        sources = sources_of(cell(row, "Sources"))
+        self.show_choices(sources)
+        if self.highlight is None:
+            return
+        numbers = range(len(self.lines)) if self.current == ALL_LINES else [self.current]
+        points, texts = [], []
+        for number in numbers:
+            if distance is not None:
+                along = min(max(distance, 0.0), self.lengths[number])
+                points.append(bundles.place_on_line(self.lines[number], along)[0])
+            own = sources
+            if self.current == ALL_LINES:  # each line has its own texts
+                line_points = self.points[number]
+                same = at < len(line_points) and line_points[at][0] == distance_text
+                own = sources_of(line_points[at][4]) if same else []
+            texts += [(t["at"][0], t["at"][1], t["size"]) for t in own]
+        self.highlight.mark(points, texts, self.covered())
+
+    def show_choices(self, sources):
+        """For a point whose texts on the drawing disagree, a button for
+        each height written there: clicking one puts it in the Height cell."""
+        self.choice_panel.Children.Clear()
+        found = choices(sources)
+        self.choice_box.Visibility = self.visible(len(found) > 1)
+        if len(found) < 2:
+            return
+        for mm, leader in found:
+            height = ptrevit.show(doc, mm)
+            button = Button()
+            button.Content = height + (" (by a leader)" if leader else "")
+            button.Style = self.FindResource("SG.Button")
+            button.Margin = Thickness(0, 2, 6, 2)
+            button.Click += self.chooser(height)
+            self.choice_panel.Children.Add(button)
+
+    def chooser(self, height):
+        """What a choice button does: put its height in the selected row."""
+        def choose(sender, args):
+            at = self.heights_grid.SelectedIndex
+            if at >= 0:
+                self.heights_grid.CommitEdit(DataGridEditingUnit.Row, True)
+                self.table.Rows[at]["Height"] = height
+        return choose
 
     def line_changed(self, sender, args):
         if self.loading:
@@ -539,7 +690,7 @@ class BundleWindow(forms.WPFWindow):
         after = ptrevit.read(doc, points[at][0]) if at < len(points) else None
         middle = (before + after) / 2 if before is not None and after is not None else None
         distance = ptrevit.show(doc, middle) if middle is not None else ""
-        points.insert(at, [distance, "", "Chair", ""])
+        points.insert(at, [distance, "", "Chair", "", ""])
         self.table = make_table(points)
         self.heights_grid.ItemsSource = self.table.DefaultView
         self.heights_grid.SelectedIndex = at
@@ -560,7 +711,8 @@ class BundleWindow(forms.WPFWindow):
         """Check one line's points and turn them into rows (in mm), sorted
         along the line. Returns (rows, problems)."""
         rows, problems = [], []
-        for number, (distance, height, kind, _) in enumerate(points, 1):
+        for number, point in enumerate(points, 1):
+            distance, height, kind = point[:3]
             point = "{}point {}".format(where, number)
             along = ptrevit.read(doc, distance)
             value = ptrevit.read(doc, height) if height else None
@@ -569,7 +721,7 @@ class BundleWindow(forms.WPFWindow):
             elif along < -1 or along > length + 1:
                 problems.append("{} is beyond the end of the line.".format(point))
             elif not height:
-                problems.append("{} has no height (the pink cell).".format(point))
+                problems.append("{} has no height (a pink or amber cell).".format(point))
             elif value is None:
                 problems.append("{}: '{}' is not a height.".format(point, height))
             else:
@@ -641,11 +793,15 @@ class BundleWindow(forms.WPFWindow):
         self.DragMove()
 
 
-def open_window(summary, datas, problems, allow_layer):
-    """Open the window for these bundles' settings. Returns the window."""
-    window = BundleWindow(summary, datas, problems,
-                          sorted(ptrevit.anchor_types(doc)), allow_layer)
+def open_window(summary, datas, problems, allow_layer, highlight=None, sources=None):
+    """Open the window for these bundles' settings. 'highlight' shows a
+    chosen point in the view; 'sources' are, for each line, the texts on
+    the drawing each height point comes from. Returns the window."""
+    window = BundleWindow(summary, datas, problems, sorted(ptrevit.anchor_types(doc)),
+                          allow_layer, highlight, sources)
     window.ShowDialog()
+    if highlight is not None:
+        highlight.mark([], [])  # take the point marks away
     return window
 
 
@@ -780,9 +936,11 @@ def check_lines(picked, families, settings, dxf_path, highlight):
     while True:
         existing = dict((d["key"], (s, d)) for s, d in ptrevit.all_bundles(doc) if "key" in d)
         defaults = remembered("defaults", FIRST_DEFAULTS)
-        datas, old, problems = [], [], []
+        datas, old, problems, sources = [], [], [], []
         for family, line in picked:
             line_key = ptrevit.line_key(line.points)
+            # The heights on the drawing, and the texts each comes from.
+            rows, line_sources = family.profile_details(line)
             if line_key in existing:
                 # Already a bundle: start from its own settings, but
                 # keep the heights it was given.
@@ -793,37 +951,53 @@ def check_lines(picked, families, settings, dxf_path, highlight):
                     # were read, or a line moved on the drawing): take the
                     # new line, and its heights, from the drawing.
                     data["line"] = line.points
-                    data["rows"] = family.profile(line)
+                    data["rows"] = rows
                     problems.append("{}: its line on the drawing has changed, so its "
                                     "heights were read again from the drawing."
                                     .format(data["name"]))
+                else:
+                    line_sources = matching_sources(data["rows"], rows, line_sources)
             else:
                 data = dict(defaults)
                 data.update({
                     "version": 1, "name": family.name(line), "family": family.label,
                     "layer": line.layer, "source": dxf_path, "key": line_key,
-                    "line": line.points, "rows": family.profile(line),
+                    "line": line.points, "rows": rows,
                     "level": settings["level"], "base": bases[family.label],
                     "soffit_from": settings.get("soffit_from", "fixed"),
                     "drop": settings["beam"] if family.label == "Beam" else 0.0,
                     "cgs_add": settings["cgs_add"],
                 })
             datas.append(data)
+            sources.append(line_sources)
         missing = [d["name"] for d in datas if any(r[1] is None for r in d["rows"])]
         if missing:
-            problems.append("Some heights are missing: fill in the pink cells{}."
+            problems.append("Some heights are missing: fill in the pink and amber cells{}. "
+                            "Click a point to see where it is."
                             .format(" of " + ", ".join(missing) if len(datas) > 1 else ""))
         summary = datas[0]["name"] if len(datas) == 1 else \
             "{} lines: {}".format(len(datas), ", ".join(d["name"] for d in datas[:6])
                                   + (" ..." if len(datas) > 6 else ""))
         if old:
             summary += " (already made: OK replaces them)"
-        window = open_window(summary, datas, problems, allow_layer=True)
+        window = open_window(summary, datas, problems, True, highlight, sources)
         if window.result != "layer":
             return window, datas, old
         layers = set(line.layer for _, line in picked)
         picked = [(f, line) for f in families for line in f.lines if line.layer in layers]
         highlight.show(lines_shown(picked))
+
+
+def matching_sources(saved_rows, rows, sources):
+    """The texts on the drawing for a bundle's saved height points: a
+    saved point gets the texts of the drawing's point of the same type at
+    the same distance (within 1 mm), and none if there is no such point."""
+    found = []
+    for along, _, kind, _ in saved_rows:
+        same = [pairs for row, pairs in zip(rows, sources)
+                if row[2] == kind and abs(row[0] - along) < 1.0]
+        found.append(same[0] if same else [])
+    return found
 
 
 # ---------------------------------------------------------------- editing
@@ -847,7 +1021,13 @@ def edit_bundles():
 
     datas = [json.loads(json.dumps(d)) for _, d in chosen]  # copies to change
     summary = datas[0]["name"] if len(datas) == 1 else "{} bundles".format(len(datas))
-    window = open_window(summary, datas, [], allow_layer=False)
+    # The bundles' lines in teal, and the chosen point, while the window is open.
+    highlight = ptrevit.Highlight(doc, uidoc)
+    try:
+        highlight.show(dict((ptrevit.line_key(d["line"]), d["line"]) for d in datas))
+        window = open_window(summary, datas, [], False, highlight)
+    finally:
+        highlight.close()
     if window.result != "ok":
         return
     apply_answers(window, datas)
