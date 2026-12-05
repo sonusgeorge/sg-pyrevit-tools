@@ -122,7 +122,9 @@ def link_points(link, layers):
             if isinstance(obj, DB.PolyLine):
                 pts = obj.GetCoordinates()
             elif isinstance(obj, DB.Curve) and obj.IsBound:
-                pts = [obj.GetEndPoint(0), obj.GetEndPoint(1)]
+                # Points along it, not only its ends: the middle of an arc
+                # can stick out further than its ends, as in the DXF.
+                pts = obj.Tessellate()
             else:
                 continue
             points += [(p.X * MM, p.Y * MM) for p in pts]
@@ -164,6 +166,87 @@ def drawing_to_model(link, drawing, layers):
                                      (point[1] * scale + oy) / MM, 0))
         return (p.X * MM, p.Y * MM)
     return convert, name
+
+
+# ---------------------------------------------------------------- highlight
+
+HIGHLIGHT_COLOR = DB.Color(15, 118, 110)  # the SG Tools teal
+HIGHLIGHT_WEIGHT = 10  # a heavy pen: 1 is the thinnest, 16 the heaviest
+PLAN_VIEWS = [DB.ViewType.FloorPlan, DB.ViewType.CeilingPlan,
+              DB.ViewType.EngineeringPlan, DB.ViewType.AreaPlan]
+
+
+class Highlight(object):
+    """Shows the picked tendon lines in the active view as heavy teal
+    detail lines over the linked drawing. Revit cannot highlight one line
+    of a linked CAD file (only the whole link), so the tool draws its own.
+
+    The detail lines are made inside a transaction group, and close()
+    rolls the group back: nothing stays in the model and nothing goes in
+    the undo list. Works in plan views; in other views it does nothing."""
+
+    def __init__(self, doc, uidoc):
+        self.doc = doc
+        self.uidoc = uidoc
+        self.view = doc.ActiveView
+        self.shown = {}  # key -> the ids of its detail lines
+        level = getattr(self.view, "GenLevel", None)
+        self.group = None
+        if self.view.ViewType in PLAN_VIEWS and level is not None:
+            self.z = level.ProjectElevation  # detail lines lie in the view's plane
+            self.group = DB.TransactionGroup(doc, "PT Tendons: highlight")
+            self.group.Start()
+
+    def show(self, lines):
+        """Show exactly these lines: {key: [(x, y), ...] in mm}. A line
+        already shown stays; a shown line not given is taken away."""
+        if self.group is None:
+            return
+        gone = [key for key in self.shown if key not in lines]
+        new = [(key, points) for key, points in lines.items() if key not in self.shown]
+        if not gone and not new:
+            return
+        transaction = DB.Transaction(self.doc, "PT Tendons: highlight")
+        transaction.Start()
+        try:
+            for key in gone:
+                self.doc.Delete(List[DB.ElementId](self.shown.pop(key)))
+            settings = DB.OverrideGraphicSettings()
+            settings.SetProjectionLineColor(HIGHLIGHT_COLOR)
+            settings.SetProjectionLineWeight(HIGHLIGHT_WEIGHT)
+            for key, points in new:
+                ids = []
+                for a, b in self.pieces(points):
+                    curve = self.doc.Create.NewDetailCurve(self.view, DB.Line.CreateBound(a, b))
+                    self.view.SetElementOverrides(curve.Id, settings)
+                    ids.append(curve.Id)
+                self.shown[key] = ids
+            transaction.Commit()
+        except Exception:
+            # The highlight is only a help: if Revit refuses it, take it
+            # all away and go on without it.
+            if transaction.GetStatus() == DB.TransactionStatus.Started:
+                transaction.RollBack()
+            self.close()
+            return
+        self.uidoc.RefreshActiveView()  # draw them now, not when Revit is idle
+
+    def pieces(self, points):
+        """The straight pieces between the points, in feet, leaving out
+        points less than 1 mm apart (too short for a Revit line)."""
+        kept = []
+        for x, y in points:
+            p = DB.XYZ(x / MM, y / MM, self.z)
+            if not kept or p.DistanceTo(kept[-1]) > 1.0 / MM:
+                kept.append(p)
+        return list(zip(kept, kept[1:]))
+
+    def close(self):
+        """Take every highlight away again."""
+        if self.group is not None and self.group.HasStarted():
+            self.group.RollBack()
+        self.group = None
+        self.shown = {}
 
 
 # ---------------------------------------------------------------- solids
@@ -314,6 +397,12 @@ def line_key(line):
     ends = sorted([(round(line[0][0]), round(line[0][1])),
                    (round(line[-1][0]), round(line[-1][1]))])
     return "{},{};{},{}".format(ends[0][0], ends[0][1], ends[1][0], ends[1][1])
+
+
+def same_line(a, b):
+    """True when two lines have the same points, to the nearest mm."""
+    return len(a) == len(b) and all(abs(p[0] - q[0]) < 1 and abs(p[1] - q[1]) < 1
+                                    for p, q in zip(a, b))
 
 
 # ---------------------------------------------------------------- bundles

@@ -57,6 +57,13 @@ class PickBanner(forms.WPFWindow):
         self.Left = (area_left + area_right) / 2 - self.ActualWidth / 2
         self.Top = area_top
 
+    def set_message(self, message):
+        """Change the message, and centre the banner again for its new
+        width."""
+        self.message_tb.Text = message
+        self.UpdateLayout()
+        self.window_loaded(None, None)
+
     def show_for(self, seconds):
         """Show the banner, then close it by itself after the given
         seconds."""

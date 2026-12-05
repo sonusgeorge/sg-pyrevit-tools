@@ -14,21 +14,28 @@ How to use:
    the linked file, or link the DXF itself.
 2. Click this button and choose Click tendon lines or Drag a box.
 3. The first time, choose the layers, the level and the heights.
-4. Pick tendon lines, then check the window: number of tendons,
-   spread, transition, end types, anchor families and heights.
-5. Click OK. Pick more lines, or press Esc to stop.
-6. To change bundles later, choose Edit bundles.
+4. Click tendon lines one at a time: each turns teal (click it again
+   to unpick it). Press Esc when done. Or drag a box across them.
+5. Check the window: number of tendons, spread, transition, end
+   types, anchor families and heights. Click OK.
+6. Pick more lines, or press Esc to stop.
+7. To change bundles later, choose Edit bundles.
 ____________________________________________________________________
 Good to know:
 - Revit cannot read the text in a linked DWG, so the heights are
   read from the DXF.
+- Tendon lines may be straight or curved (arcs, and polylines with
+  arcs).
+- A height or CGS text with a leader counts where its arrow points.
+- Each family has its own CGS layer; families may share one.
 - Heights in feet and fractional inches (4 3/8") are understood.
 - A missing height is never guessed: it shows as a pink cell in
   the heights table for you to fill in.
+- Picked lines turn teal in plan views.
 - Shift+click to choose the layers, level and heights again.
 - Each OK is one undo step (Ctrl+Z).
 ____________________________________________________________________
-Version 1.0 (December 2026). Tested in Revit 2027.
+Version 1.1 (December 2026). Tested in Revit 2027.
 Press F1 for the full guide."""
 __title__ = "PT\nTendons"
 __author__ = "Sonu George"
@@ -145,29 +152,61 @@ def choose_link():
     return doc.GetElement(reference)
 
 
-def pick_lines(mode, link, families):
-    """The tendon lines the user clicks, or that cross the box they drag.
-    Returns [(family, line)], or None when they press Esc."""
+def lines_shown(picked):
+    """The picked lines in the form Highlight.show takes."""
+    return dict((ptrevit.line_key(line.points), line.points) for _, line in picked)
+
+
+def pick_lines(mode, link, families, highlight):
+    """The tendon lines the user clicks, or that cross the box they drag,
+    shown in colour by 'highlight'. Returns [(family, line)], or None
+    when they press Esc without picking a line (they are done)."""
     every = [(f, line) for f in families for line in f.lines]
+    if not every:
+        forms.alert("The chosen tendon layers have no lines.",
+                    sub_msg="Shift+click the button to choose the layers again.")
+        return None
     if mode == CLICK:
-        refs = with_banner("Click tendon lines, then Finish", lambda: uidoc.Selection.PickObjects(
-            ObjectType.PointOnElement, LinkFilter(link.Id), "Click tendon lines, then Finish"))
-        if not refs:
-            return None
-        picked = []
-        for ref in refs:
-            click = (ref.GlobalPoint.X * ptrevit.MM, ref.GlobalPoint.Y * ptrevit.MM)
-            near = min(every, key=lambda fl: tendons.distance_to_path(click, fl[1]))
-            if tendons.distance_to_path(click, near[1]) <= CLICK_REACH and near not in picked:
-                picked.append(near)
-        return picked
+        return click_lines(link, every, highlight)
     box = with_banner("Drag a box across the tendon lines", lambda: uidoc.Selection.PickBox(
         PickBoxStyle.Crossing, "Drag a box across the tendon lines"))
     if box is None:
         return None
     x0, x1 = sorted([box.Min.X * ptrevit.MM, box.Max.X * ptrevit.MM])
     y0, y1 = sorted([box.Min.Y * ptrevit.MM, box.Max.Y * ptrevit.MM])
-    return [fl for fl in every if crosses_box(fl[1].points, x0, y0, x1, y1)]
+    picked = [fl for fl in every if crosses_box(fl[1].points, x0, y0, x1, y1)]
+    highlight.show(lines_shown(picked))
+    return picked
+
+
+def click_lines(link, every, highlight):
+    """The user clicks tendon lines one at a time. Each picked line turns
+    teal; clicking it again unpicks it. Esc ends the picking. Returns the
+    picked lines, or None if none were picked (the user is done)."""
+    picked = []
+    banner = PickBanner("Click tendon lines", __revit__,
+                        hint="Click a line again to unpick it. Esc when done")
+    banner.show()
+    try:
+        while True:
+            try:
+                ref = uidoc.Selection.PickObject(
+                    ObjectType.PointOnElement, LinkFilter(link.Id),
+                    "Click tendon lines, then press Esc")
+            except OperationCanceledException:
+                return picked or None
+            click = (ref.GlobalPoint.X * ptrevit.MM, ref.GlobalPoint.Y * ptrevit.MM)
+            near = min(every, key=lambda fl: tendons.distance_to_path(click, fl[1]))
+            if tendons.distance_to_path(click, near[1]) > CLICK_REACH:
+                continue  # not on a tendon line
+            if near in picked:
+                picked.remove(near)
+            else:
+                picked.append(near)
+            highlight.show(lines_shown(picked))
+            banner.set_message("Click tendon lines: {} picked".format(len(picked)))
+    finally:
+        banner.Close()
 
 
 def crosses_box(points, x0, y0, x1, y1):
@@ -188,24 +227,42 @@ def crosses_box(points, x0, y0, x1, y1):
 
 # The word in a layer name that tells which family it belongs to.
 FAMILY_WORDS = {"Banded": "BAND", "Uniform": "UNIFORM", "Beam": "BEAM"}
-KINDS = ["tendon", "support", "height"]
+# The layers chosen for each family, in this order. A family's settings
+# are saved as [family, tendon, support, height, CGS].
+KINDS = ["tendon", "support", "height", "cgs"]
 
 
 def guess_layer(layers, family, kind):
     """Guess a family's layer from the layer names: its word (BAND,
-    UNIFORM, BEAM) plus TENDON, SUPPORT, or CHAIR/HEIGHT for the height
-    texts. None unless exactly one layer fits."""
+    UNIFORM, BEAM) plus TENDON, SUPPORT, CHAIR/HEIGHT for the height
+    texts, or CGS. None unless exactly one layer fits. For the CGS, a
+    drawing with a single CGS layer gives it to every family."""
     found = []
     for layer in layers:
         name = layer.upper()
         if FAMILY_WORDS[family] not in name:
             continue
-        is_height = "CHAIR" in name or "HEIGHT" in name
+        is_cgs = "CGS" in name
+        is_height = ("CHAIR" in name or "HEIGHT" in name) and not is_cgs
         if (kind == "tendon" and "TENDON" in name
                 or kind == "support" and "SUPPORT" in name and not is_height
-                or kind == "height" and is_height):
+                or kind == "height" and is_height
+                or kind == "cgs" and is_cgs):
             found.append(layer)
+    if kind == "cgs" and not found:
+        found = [layer for layer in layers if "CGS" in layer.upper()]
     return found[0] if len(found) == 1 else None
+
+
+def upgrade_settings(settings):
+    """Settings saved before each family had its own CGS layer had one
+    CGS layer for all: give it to every family."""
+    if settings is None or "cgs_layer" not in settings:
+        return settings
+    settings = dict(settings)
+    cgs = settings.pop("cgs_layer")
+    settings["families"] = [list(f[:4]) + [cgs] for f in settings["families"]]
+    return settings
 
 
 class SetupWindow(forms.WPFWindow):
@@ -223,14 +280,12 @@ class SetupWindow(forms.WPFWindow):
         # The layer lists. "" means not chosen yet.
         chosen = dict((f[0], f[1:]) for f in start["families"])
         for family in FAMILIES:
-            values = chosen.get(family, [None, None, None])
+            values = chosen.get(family, [None] * len(KINDS))
             for kind, value in zip(KINDS, values):
                 items = ([NONE] if kind == "tendon" else [""]) + layers
                 combo = self.combo(family, kind)
                 combo.ItemsSource = items
                 combo.SelectedItem = value if value in layers else items[0]
-        self.cgs_combo.ItemsSource = [""] + layers
-        self.cgs_combo.SelectedItem = start["cgs_layer"] if start["cgs_layer"] in layers else ""
 
         # The levels, lowest first, and the heights in the project's units.
         self.level_combo.ItemsSource = [level.Name for level in levels]
@@ -260,18 +315,15 @@ class SetupWindow(forms.WPFWindow):
         problems = []
         settings = {"families": []}
         for family in FAMILIES:
-            tendon, support, height = [self.combo(family, kind).SelectedItem for kind in KINDS]
+            tendon, support, height, cgs = [self.combo(family, kind).SelectedItem for kind in KINDS]
             if tendon == NONE:
                 continue  # this family is skipped
-            if not support or not height:
-                problems.append("{}: choose its support line and height text layers, "
-                                "or (none) as its tendon layer.".format(family))
-            settings["families"].append([family, tendon, support, height])
+            if not support or not height or not cgs:
+                problems.append("{}: choose its support line, height text and CGS text "
+                                "layers, or (none) as its tendon layer.".format(family))
+            settings["families"].append([family, tendon, support, height, cgs])
         if not settings["families"]:
             problems.append("Choose the tendon layer of at least one family.")
-        settings["cgs_layer"] = self.cgs_combo.SelectedItem
-        if not settings["cgs_layer"]:
-            problems.append("Choose the layer of the CGS texts.")
         # int(): Revit gives a .NET Int64, which json cannot save.
         settings["level"] = int(self.levels[self.level_combo.SelectedIndex].Id.Value)
         settings["soffit_from"] = SOFFIT_CHOICES[self.soffit_combo.SelectedIndex][0]
@@ -300,17 +352,15 @@ def ask_settings(drawing_name, drawing, imperial, previous):
     layers = drawing.layers()
     levels = sorted(DB.FilteredElementCollector(doc).OfClass(DB.Level),
                     key=lambda level: level.ProjectElevation)
-    start = previous
+    start = upgrade_settings(previous)
     if start is None:
         view_level = getattr(doc.ActiveView, "GenLevel", None)
         inch = units.MM_PER_INCH
-        cgs = [layer for layer in layers if "CGS" in layer.upper()]
         floors = DB.FilteredElementCollector(doc).OfCategory(
             DB.BuiltInCategory.OST_Floors).WhereElementIsNotElementType().GetElementCount()
         start = {
             "families": [[f] + [guess_layer(layers, f, kind) for kind in KINDS]
                          for f in FAMILIES],
-            "cgs_layer": cgs[0] if len(cgs) == 1 else None,
             "level": int(view_level.Id.Value) if view_level else None,
             "soffit_from": "floors" if floors else "fixed",
             "soffit": 8 * inch if imperial else 250.0,
@@ -680,7 +730,7 @@ def make_from_drawing(mode):
         all_settings[key] = ask_settings(os.path.basename(dxf_path), drawing,
                                          imperial, all_settings.get(key))
         remember("settings", all_settings)
-    settings = all_settings[key]
+    settings = upgrade_settings(all_settings[key])
     level = doc.GetElement(ptrevit.element_id(settings["level"]))
     if level is None:
         forms.alert("The level chosen for this drawing no longer exists.",
@@ -696,62 +746,84 @@ def make_from_drawing(mode):
                             "or Shift+click to choose the layers again.", exitscript=True)
     model = drawing.converted(convert)
     read_value = units.inch_text_to_mm if unit_name in ("inches", "feet") else tendons.first_number
-    shared = tendons.share_cgs_texts(model, settings["cgs_layer"], tendon_layers)
+    shared = tendons.share_cgs_texts(model, [(f[1], f[4]) for f in settings["families"]])
     families = [tendons.Family(model, f[0], f[1], f[2], f[3], shared[f[1]], read_value)
                 for f in settings["families"]]
-    bases = dict((f[0], -settings["soffit"] - (settings["beam"] if f[0] == "Beam" else 0))
-                 for f in settings["families"])
 
     # 4. Pick lines, check them in the window, build. Again until Esc.
+    #    The picked lines stay in colour until the window closes.
     while True:
-        picked = pick_lines(mode, link, families)
-        if picked is None:
-            return  # Esc: the user is done
-        if not picked:
-            forms.alert("No tendon line there. Pick again, or press Esc to stop.")
-            continue
-        while True:
-            existing = dict((d["key"], (s, d)) for s, d in ptrevit.all_bundles(doc) if "key" in d)
-            defaults = remembered("defaults", FIRST_DEFAULTS)
-            datas, old, problems = [], [], []
-            for family, line in picked:
-                line_key = ptrevit.line_key(line.points)
-                if line_key in existing:
-                    # Already a bundle: start from its own settings, but
-                    # keep the heights it was given.
-                    shape, data = existing[line_key]
-                    old.append((shape, data))
-                else:
-                    data = dict(defaults)
-                    data.update({
-                        "version": 1, "name": family.name(line), "family": family.label,
-                        "layer": line.layer, "source": dxf_path, "key": line_key,
-                        "line": line.points, "rows": family.profile(line),
-                        "level": settings["level"], "base": bases[family.label],
-                        "soffit_from": settings.get("soffit_from", "fixed"),
-                        "drop": settings["beam"] if family.label == "Beam" else 0.0,
-                        "cgs_add": settings["cgs_add"],
-                    })
-                datas.append(data)
-            missing = [d["name"] for d in datas if any(r[1] is None for r in d["rows"])]
-            if missing:
-                problems.append("Some heights are missing: fill in the pink cells{}."
-                                .format(" of " + ", ".join(missing) if len(datas) > 1 else ""))
-            summary = datas[0]["name"] if len(datas) == 1 else \
-                "{} lines: {}".format(len(datas), ", ".join(d["name"] for d in datas[:6])
-                                      + (" ..." if len(datas) > 6 else ""))
-            if old:
-                summary += " (already made: OK replaces them)"
-            window = open_window(summary, datas, problems, allow_layer=True)
-            if window.result == "layer":
-                layers = set(line.layer for _, line in picked)
-                picked = [(f, line) for f in families for line in f.lines if line.layer in layers]
+        highlight = ptrevit.Highlight(doc, uidoc)
+        try:
+            picked = pick_lines(mode, link, families, highlight)
+            if picked is None:
+                return  # Esc: the user is done
+            if not picked:
+                forms.alert("No tendon line there. Pick again, or press Esc to stop.")
                 continue
-            break
+            window, datas, old = check_lines(picked, families, settings, dxf_path, highlight)
+        finally:
+            highlight.close()  # before building: the highlight is never kept
         if window.result != "ok":
             continue
         apply_answers(window, datas)
         report(*build_all(datas, old, "PT Tendons"))
+
+
+def check_lines(picked, families, settings, dxf_path, highlight):
+    """Open the window for the picked lines. If the user asks for every
+    line on their layers, pick those and open it again.
+    Returns (the closed window, each line's settings, the old bundles
+    those lines replace)."""
+    bases = dict((f[0], -settings["soffit"] - (settings["beam"] if f[0] == "Beam" else 0))
+                 for f in settings["families"])
+    while True:
+        existing = dict((d["key"], (s, d)) for s, d in ptrevit.all_bundles(doc) if "key" in d)
+        defaults = remembered("defaults", FIRST_DEFAULTS)
+        datas, old, problems = [], [], []
+        for family, line in picked:
+            line_key = ptrevit.line_key(line.points)
+            if line_key in existing:
+                # Already a bundle: start from its own settings, but
+                # keep the heights it was given.
+                shape, data = existing[line_key]
+                old.append((shape, data))
+                if not ptrevit.same_line(data["line"], line.points):
+                    # Its line has changed shape (an arc made before arcs
+                    # were read, or a line moved on the drawing): take the
+                    # new line, and its heights, from the drawing.
+                    data["line"] = line.points
+                    data["rows"] = family.profile(line)
+                    problems.append("{}: its line on the drawing has changed, so its "
+                                    "heights were read again from the drawing."
+                                    .format(data["name"]))
+            else:
+                data = dict(defaults)
+                data.update({
+                    "version": 1, "name": family.name(line), "family": family.label,
+                    "layer": line.layer, "source": dxf_path, "key": line_key,
+                    "line": line.points, "rows": family.profile(line),
+                    "level": settings["level"], "base": bases[family.label],
+                    "soffit_from": settings.get("soffit_from", "fixed"),
+                    "drop": settings["beam"] if family.label == "Beam" else 0.0,
+                    "cgs_add": settings["cgs_add"],
+                })
+            datas.append(data)
+        missing = [d["name"] for d in datas if any(r[1] is None for r in d["rows"])]
+        if missing:
+            problems.append("Some heights are missing: fill in the pink cells{}."
+                            .format(" of " + ", ".join(missing) if len(datas) > 1 else ""))
+        summary = datas[0]["name"] if len(datas) == 1 else \
+            "{} lines: {}".format(len(datas), ", ".join(d["name"] for d in datas[:6])
+                                  + (" ..." if len(datas) > 6 else ""))
+        if old:
+            summary += " (already made: OK replaces them)"
+        window = open_window(summary, datas, problems, allow_layer=True)
+        if window.result != "layer":
+            return window, datas, old
+        layers = set(line.layer for _, line in picked)
+        picked = [(f, line) for f in families for line in f.lines if line.layer in layers]
+        highlight.show(lines_shown(picked))
 
 
 # ---------------------------------------------------------------- editing

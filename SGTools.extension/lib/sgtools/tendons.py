@@ -71,18 +71,42 @@ def crossing(a, b, c, d):
 
 def support_heights(supports, texts, problems, read_value=first_number):
     """Step 5.1: give each support line the number of its nearest text.
-    read_value turns a text into a height in mm (or None).
+    A text with a leader counts where its arrow points, not where it is
+    written. read_value turns a text into a height in mm (or None).
     Returns two lists with one entry per support line: its height (None
-    if it has no text or more than one), and all the numbers found for it."""
+    if it has no text, or texts that disagree), and its (number, text)
+    pairs."""
     found = [[] for _ in supports]
     for text in texts:
         value = read_value(text.value)
         if value is None:
             problems.append("Text '{}' at {} has no number.".format(text.value, place(text.point)))
             continue
-        nearest = min(range(len(supports)), key=lambda i: distance_to_path(text.point, supports[i]))
-        found[nearest].append(value)
-    return [values[0] if len(values) == 1 else None for values in found], found
+        nearest = min(range(len(supports)),
+                      key=lambda i: distance_to_path(text.target(), supports[i]))
+        found[nearest].append((value, text))
+    heights = []
+    for pairs in found:
+        values = set(round(value, 3) for value, _ in pairs)
+        # The same height written twice is no conflict.
+        heights.append(pairs[0][0] if len(values) == 1 else None)
+    return heights, found
+
+
+def why_no_height(pairs, where):
+    """Why a support line has no height, with each text it was given, so
+    the texts can be found on the drawing. pairs: its (number, text) pairs."""
+    if not pairs:
+        return "no height text on the support line at {}".format(place(where))
+    texts = []
+    for _, text in pairs:
+        if text.arrow is None:
+            texts.append("'{}' at {}".format(text.value.strip(), place(text.point)))
+        else:
+            texts.append("'{}' written at {} with a leader to here".format(
+                text.value.strip(), place(text.point)))
+    return "{} height texts that disagree on the support line at {}: {}".format(
+        len(pairs), place(where), "; ".join(texts))
 
 
 def crossings(tendon, supports):
@@ -110,16 +134,25 @@ def crossings(tendon, supports):
     return result, walked
 
 
-def share_cgs_texts(drawing, cgs_layer, tendon_layers):
-    """Give each CGS text to the family whose tendon line is nearest to it,
+def share_cgs_texts(drawing, families):
+    """Give each CGS text to its family. families: [(tendon layer, CGS
+    layer)], one pair per family. A CGS layer that only one family uses
+    gives that family all its texts. A CGS layer shared by several
+    families gives each text to the family whose tendon line is nearest,
     so that, at a slab corner, a beam tendon cannot take the CGS written
     for a slab tendon. Returns {tendon layer: [its CGS texts]}."""
-    lines = [p for p in drawing.paths if p.layer in tendon_layers]
-    shared = dict((layer, []) for layer in tendon_layers)
-    for text in drawing.texts:
-        if text.layer == cgs_layer and lines:
-            nearest = min(lines, key=lambda p: distance_to_path(text.point, p))
-            shared[nearest.layer].append(text)
+    shared = dict((tendon, []) for tendon, _ in families)
+    for cgs_layer in set(cgs for _, cgs in families):
+        users = [tendon for tendon, cgs in families if cgs == cgs_layer]
+        lines = [p for p in drawing.paths if p.layer in users]
+        for text in drawing.texts:
+            if text.layer != cgs_layer:
+                continue
+            if len(users) == 1:
+                shared[users[0]].append(text)
+            elif lines:
+                nearest = min(lines, key=lambda p: distance_to_path(text.target(), p))
+                shared[nearest.layer].append(text)
     return shared
 
 
@@ -129,7 +162,7 @@ def anchor_cgs(end, cgs_texts, read_value=first_number):
     values = {}
     for text in cgs_texts:
         value = read_value(text.value)
-        if value is not None and distance(text.point, end) <= ANCHOR_REACH:
+        if value is not None and distance(text.target(), end) <= ANCHOR_REACH:
             values[round(value, 3)] = text.value
     if not values:
         return None, "no CGS text near the tendon end at {}".format(place(end))
@@ -195,8 +228,7 @@ class Family(object):
                 continue  # on an anchor: the anchor's CGS is used there
             why = None
             if self.heights[s] is None:
-                why = "no height text" if not self.found[s] else                     "{} height texts".format(len(self.found[s]))
-                why += " on the support line at {}".format(place((x, y)))
+                why = why_no_height(self.found[s], (x, y))
             rows.append([along, self.heights[s], "chair", why])
 
         # The anchor at the end.

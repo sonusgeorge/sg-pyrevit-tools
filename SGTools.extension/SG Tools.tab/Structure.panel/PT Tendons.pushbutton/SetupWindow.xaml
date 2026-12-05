@@ -28,7 +28,7 @@
                 </DockPanel>
             </Border>
 
-            <StackPanel Margin="16,12,16,16" Width="640">
+            <StackPanel Margin="16,12,16,16" Width="780">
                 <!-- Which drawing this setup is for -->
                 <TextBlock x:Name="drawing_text" TextWrapping="Wrap" FontWeight="SemiBold"/>
                 <TextBlock Foreground="{StaticResource SG.Muted}" TextWrapping="Wrap" Margin="0,2,0,0"
@@ -38,6 +38,7 @@
                 <Grid Margin="0,12,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="80"/>
+                        <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="*"/>
@@ -62,33 +63,36 @@
                     <TextBlock Grid.Column="1" Text="Tendon lines"/>
                     <TextBlock Grid.Column="2" Text="Support lines"/>
                     <TextBlock Grid.Column="3" Text="Height texts"/>
+                    <TextBlock Grid.Column="4" Text="CGS texts (anchors)"/>
 
                     <TextBlock Grid.Row="1" Text="Banded"/>
                     <ComboBox Grid.Row="1" Grid.Column="1" x:Name="banded_tendon"/>
                     <ComboBox Grid.Row="1" Grid.Column="2" x:Name="banded_support"/>
-                    <ComboBox Grid.Row="1" Grid.Column="3" x:Name="banded_height" Margin="0,4,0,4"/>
+                    <ComboBox Grid.Row="1" Grid.Column="3" x:Name="banded_height"/>
+                    <ComboBox Grid.Row="1" Grid.Column="4" x:Name="banded_cgs" Margin="0,4,0,4"/>
 
                     <TextBlock Grid.Row="2" Text="Uniform"/>
                     <ComboBox Grid.Row="2" Grid.Column="1" x:Name="uniform_tendon"/>
                     <ComboBox Grid.Row="2" Grid.Column="2" x:Name="uniform_support"/>
-                    <ComboBox Grid.Row="2" Grid.Column="3" x:Name="uniform_height" Margin="0,4,0,4"/>
+                    <ComboBox Grid.Row="2" Grid.Column="3" x:Name="uniform_height"/>
+                    <ComboBox Grid.Row="2" Grid.Column="4" x:Name="uniform_cgs" Margin="0,4,0,4"/>
 
                     <TextBlock Grid.Row="3" Text="Beam"/>
                     <ComboBox Grid.Row="3" Grid.Column="1" x:Name="beam_tendon"/>
                     <ComboBox Grid.Row="3" Grid.Column="2" x:Name="beam_support"/>
-                    <ComboBox Grid.Row="3" Grid.Column="3" x:Name="beam_height" Margin="0,4,0,4"/>
+                    <ComboBox Grid.Row="3" Grid.Column="3" x:Name="beam_height"/>
+                    <ComboBox Grid.Row="3" Grid.Column="4" x:Name="beam_cgs" Margin="0,4,0,4"/>
                 </Grid>
                 <TextBlock Foreground="{StaticResource SG.Muted}" TextWrapping="Wrap" Margin="0,2,0,0"
-                           Text="Choose (none) as the tendon layer to skip a family."/>
+                           Text="Choose (none) as the tendon layer to skip a family. Families may share a CGS layer: each CGS text then goes to the family whose tendon line is nearest."/>
 
-                <!-- The anchor heights, the level and the heights -->
+                <!-- The level and the heights -->
                 <Grid Margin="0,12,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="300"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
@@ -109,19 +113,17 @@
                         </Style>
                     </Grid.Resources>
 
-                    <TextBlock Grid.Row="0" Text="CGS texts (anchor heights)"/>
-                    <ComboBox Grid.Row="0" Grid.Column="1" x:Name="cgs_combo"/>
-                    <TextBlock Grid.Row="1" Text="Level of the slab"/>
-                    <ComboBox Grid.Row="1" Grid.Column="1" x:Name="level_combo"/>
-                    <TextBlock Grid.Row="2" Text="Slab soffit from"/>
-                    <ComboBox Grid.Row="2" Grid.Column="1" x:Name="soffit_combo"/>
-                    <TextBlock Grid.Row="3" Text="Fixed slab soffit below the level"
+                    <TextBlock Grid.Row="0" Text="Level of the slab"/>
+                    <ComboBox Grid.Row="0" Grid.Column="1" x:Name="level_combo"/>
+                    <TextBlock Grid.Row="1" Text="Slab soffit from"/>
+                    <ComboBox Grid.Row="1" Grid.Column="1" x:Name="soffit_combo"/>
+                    <TextBlock Grid.Row="2" Text="Fixed slab soffit below the level"
                                ToolTip="Used when the soffit is fixed, and where no floor is found below a height point."/>
-                    <TextBox Grid.Row="3" Grid.Column="1" x:Name="soffit_box"/>
-                    <TextBlock Grid.Row="4" Text="Beam soffit below the slab soffit"/>
-                    <TextBox Grid.Row="4" Grid.Column="1" x:Name="beam_box"/>
-                    <TextBlock Grid.Row="5" Text="Added to a chair height to get the CGS"/>
-                    <TextBox Grid.Row="5" Grid.Column="1" x:Name="cgs_add_box"/>
+                    <TextBox Grid.Row="2" Grid.Column="1" x:Name="soffit_box"/>
+                    <TextBlock Grid.Row="3" Text="Beam soffit below the slab soffit"/>
+                    <TextBox Grid.Row="3" Grid.Column="1" x:Name="beam_box"/>
+                    <TextBlock Grid.Row="4" Text="Added to a chair height to get the CGS"/>
+                    <TextBox Grid.Row="4" Grid.Column="1" x:Name="cgs_add_box"/>
                 </Grid>
 
                 <!-- Problems: hidden when there are none -->

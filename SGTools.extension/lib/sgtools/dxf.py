@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
-"""Read the lines, polylines and texts of a DXF file, with their layers.
+"""Read the lines, polylines, arcs, texts and leaders of a DXF file,
+with their layers.
 
 Plain Python with no Revit and no extra libraries, so it runs in pyRevit's
 IronPython 2.7 and can also be tested outside Revit.
@@ -11,6 +12,7 @@ kind, for example "0 / LINE".
 """
 
 import io
+import math
 import re
 
 # What the $INSUNITS number in the file's header means.
@@ -22,6 +24,12 @@ MILLIMETRES = 4
 # How many millimetres one drawing unit is, for each $INSUNITS number.
 MM_PER_UNIT = {1: 25.4, 2: 304.8, 4: 1.0, 5: 10.0, 6: 1000.0}
 
+# An arc is read as short straight pieces, each turning this much or less.
+ARC_STEP = math.radians(2.0)
+# A leader that does not name its text belongs to the nearest text, if it
+# ends this many text heights or less from where that text is placed.
+LEADER_REACH = 5.0
+
 
 class Path(object):
     """A line or polyline: its layer and its corner points in plan."""
@@ -32,12 +40,33 @@ class Path(object):
 
 
 class Text(object):
-    """A piece of text: its layer, what it says, and where it is."""
+    """A piece of text: its layer, what it says, and where it is.
+    A text with a leader also has 'arrow': the point its arrow points
+    at, which is where the text belongs."""
 
-    def __init__(self, layer, value, point):
+    def __init__(self, layer, value, point, handle=None, height=0.0, arrow=None):
         self.layer = layer
         self.value = value
         self.point = point  # (x, y)
+        self.handle = handle  # the file's own name for the text, or None
+        self.height = height  # the height of its letters, in drawing units
+        self.arrow = arrow  # (x, y), or None if it has no leader
+
+    def target(self):
+        """Where the text belongs: where its leader points, if it has
+        one, otherwise where it is written."""
+        return self.arrow if self.arrow is not None else self.point
+
+
+class Leader(object):
+    """A leader line (an arrow from a text to what the text is about):
+    its points, the arrow tip first, and the handle of its text if the
+    file says which text it belongs to."""
+
+    def __init__(self, layer, points, text_handle):
+        self.layer = layer
+        self.points = points
+        self.text_handle = text_handle
 
 
 class Drawing(object):
@@ -47,6 +76,7 @@ class Drawing(object):
         self.units = None  # the $INSUNITS number, or None if not given
         self.paths = []
         self.texts = []
+        self.leaders = []
 
     def layers(self):
         """Every layer name used by a path or a text, sorted."""
@@ -60,7 +90,11 @@ class Drawing(object):
         copy = Drawing()
         copy.units = self.units
         copy.paths = [Path(p.layer, [convert(q) for q in p.points]) for p in self.paths]
-        copy.texts = [Text(t.layer, t.value, convert(t.point)) for t in self.texts]
+        copy.texts = [Text(t.layer, t.value, convert(t.point), t.handle, t.height,
+                           None if t.arrow is None else convert(t.arrow))
+                      for t in self.texts]
+        copy.leaders = [Leader(l.layer, [convert(q) for q in l.points], l.text_handle)
+                        for l in self.leaders]
         return copy
 
 
@@ -107,7 +141,7 @@ def point(data, x_code, y_code):
 
 
 def all_points(data):
-    """Every (x, y) in a new-style polyline: each 10 (X) is followed by its 20 (Y)."""
+    """Every (x, y) in an object: each 10 (X) is followed by its 20 (Y)."""
     points = []
     for c, value in data:
         if c == 10:
@@ -115,6 +149,143 @@ def all_points(data):
         elif c == 20:
             points.append((x, float(value)))
     return points
+
+
+def ocs(data, points):
+    """Points written in the object's own plane, as plan points. An arc or
+    polyline copied with AutoCAD's Mirror command is often written
+    upside down (its plane faces down, code 230 is -1): its X is reversed."""
+    if float(first(data, 230, "1")) < 0:
+        return [(-x, y) for x, y in points]
+    return points
+
+
+def arc_points(center, radius, start, sweep):
+    """Points along an arc as short straight pieces: from angle `start`,
+    turning `sweep` (radians, counterclockwise when positive)."""
+    steps = max(1, int(math.ceil(abs(sweep) / ARC_STEP)))
+    points = []
+    for k in range(steps + 1):
+        angle = start + sweep * float(k) / steps
+        points.append((center[0] + radius * math.cos(angle),
+                       center[1] + radius * math.sin(angle)))
+    return points
+
+
+def bulge_points(a, b, bulge):
+    """The points of one polyline piece from a to b. A bulge of 0 is a
+    straight piece. Otherwise the piece is an arc: the bulge is tan of a
+    quarter of the arc's angle, positive when the arc turns counterclockwise."""
+    half = math.hypot(b[0] - a[0], b[1] - a[1]) / 2.0
+    if abs(bulge) < 1e-9 or half == 0:
+        return [a, b]
+    sweep = 4 * math.atan(bulge)
+    # The centre is on the line square to a-b through its middle.
+    left = (-(b[1] - a[1]) / (2 * half), (b[0] - a[0]) / (2 * half))
+    off = half / math.tan(sweep / 2)
+    center = ((a[0] + b[0]) / 2.0 + left[0] * off, (a[1] + b[1]) / 2.0 + left[1] * off)
+    radius = math.hypot(a[0] - center[0], a[1] - center[1])
+    start = math.atan2(a[1] - center[1], a[0] - center[0])
+    points = arc_points(center, radius, start, sweep)
+    points[0], points[-1] = a, b  # end exactly on the polyline's corners
+    return points
+
+
+def polyline_points(corners, closed):
+    """The points of a polyline from its corners [(x, y, bulge), ...].
+    Each corner's bulge is for the piece from it to the next corner."""
+    if closed and corners:
+        corners = corners + [corners[0]]  # the last bulge is for the closing piece
+    if len(corners) == 1:
+        return [(corners[0][0], corners[0][1])]
+    points = []
+    for i in range(len(corners) - 1):
+        piece = bulge_points(tuple(corners[i][:2]), tuple(corners[i + 1][:2]), corners[i][2])
+        points += piece if not points else piece[1:]
+    return points
+
+
+def lw_corners(data):
+    """The corners of a new-style polyline as [x, y, bulge]: each 10 (X)
+    is followed by its 20 (Y), then maybe a 42 (the bulge)."""
+    corners = []
+    for c, value in data:
+        if c == 10:
+            x = float(value)
+        elif c == 20:
+            corners.append([x, float(value), 0.0])
+        elif c == 42 and corners:
+            corners[-1][2] = float(value)
+    return corners
+
+
+def multileader_texts(layer, data):
+    """The texts of a multileader, one for each of its leader lines, each
+    with the arrow tip of its line. A multileader keeps its parts between
+    markers: CONTEXT_DATA{ ... }, inside it LEADER{ ... }, and inside that
+    LEADER_LINE{ ... }, whose first point is the arrow tip."""
+    value = location = height = None
+    arrows = []
+    part = []  # the markers we are inside, outermost first
+    line = None  # the points of the leader line being read
+    for c, v in data:
+        if c in (300, 302, 304) and v in ("CONTEXT_DATA{", "LEADER{", "LEADER_LINE{"):
+            part.append(v)
+            if v == "LEADER_LINE{":
+                line = []
+            continue
+        if c in (301, 303, 305) and v == "}":
+            if part and part[-1] == "LEADER_LINE{" and line:
+                arrows.append(line[0])
+            if part:
+                part.pop()
+            if not part:
+                break  # the context data is over
+            continue
+        if not part:
+            continue
+        where = part[-1]
+        if where == "CONTEXT_DATA{":
+            if c == 304:
+                value = v
+            elif c == 41:
+                height = float(v)
+            elif c == 12:
+                x = float(v)
+            elif c == 22:
+                location = (x, float(v))
+        elif where == "LEADER_LINE{":
+            if c == 10:
+                x = float(v)
+            elif c == 20:
+                line.append((x, float(v)))
+    if value is None or location is None:
+        return []  # no text: for example a multileader with a block
+    value = clean_mtext(value)
+    if not arrows:
+        return [Text(layer, value, location, height=height or 0.0)]
+    return [Text(layer, value, location, height=height or 0.0, arrow=arrow) for arrow in arrows]
+
+
+def join_leaders(drawing):
+    """Give each text the arrow tip of its leader. A leader that names its
+    text (AutoCAD's QLEADER does this) goes to that text. Otherwise it
+    goes to the nearest text, if it ends near it (LEADER_REACH)."""
+    by_handle = dict((t.handle, t) for t in drawing.texts if t.handle)
+    for leader in drawing.leaders:
+        if len(leader.points) < 2:
+            continue
+        text = by_handle.get(leader.text_handle)
+        if text is None:
+            tail = leader.points[-1]
+            near = [(math.hypot(t.point[0] - tail[0], t.point[1] - tail[1]), i)
+                    for i, t in enumerate(drawing.texts) if t.arrow is None]
+            if near:
+                gap, i = min(near)
+                if gap <= LEADER_REACH * max(drawing.texts[i].height, 1e-9):
+                    text = drawing.texts[i]
+        if text is not None and text.arrow is None:
+            text.arrow = leader.points[0]
 
 
 def clean_mtext(value):
@@ -136,8 +307,7 @@ def read(file_path):
             drawing.units = int(pairs[i + 1][1])
             break
 
-    old_polyline = None  # an old-style polyline whose vertices are being read
-    old_closed = False
+    old_polyline = None  # an old-style polyline whose corners are being read
     for kind, data in split_objects(pairs, "ENTITIES"):
         layer = first(data, 8, "0")
 
@@ -145,35 +315,55 @@ def read(file_path):
             drawing.paths.append(Path(layer, [point(data, 10, 20), point(data, 11, 21)]))
 
         elif kind == "LWPOLYLINE":
-            # New-style polyline: all its points are in the one object.
-            points = all_points(data)
-            if int(first(data, 70, "0")) & 1:  # closed: go back to the start
-                points.append(points[0])
-            drawing.paths.append(Path(layer, points))
+            # New-style polyline: all its corners are in the one object.
+            closed = int(first(data, 70, "0")) & 1
+            points = polyline_points(lw_corners(data), closed)
+            drawing.paths.append(Path(layer, ocs(data, points)))
+
+        elif kind == "ARC":
+            # Turns counterclockwise from the start angle to the end angle.
+            start = math.radians(float(first(data, 50, "0")))
+            end = math.radians(float(first(data, 51, "360")))
+            sweep = (end - start) % (2 * math.pi) or 2 * math.pi
+            points = arc_points(point(data, 10, 20), float(first(data, 40)), start, sweep)
+            drawing.paths.append(Path(layer, ocs(data, points)))
 
         elif kind == "POLYLINE":
-            # Old-style polyline: its points follow as VERTEX objects,
-            # and a SEQEND object ends it.
-            old_polyline = Path(layer, [])
-            old_closed = int(first(data, 70, "0")) & 1
+            # Old-style polyline: its corners follow as VERTEX objects,
+            # and a SEQEND object ends it. Flag 8 is a 3D polyline, whose
+            # points are already plan points.
+            flags = int(first(data, 70, "0"))
+            old_polyline = (layer, data, flags & 1, flags & 8, [])
         elif kind == "VERTEX" and old_polyline is not None:
-            old_polyline.points.append(point(data, 10, 20))
+            x, y = point(data, 10, 20)
+            old_polyline[4].append([x, y, float(first(data, 42, "0"))])
         elif kind == "SEQEND" and old_polyline is not None:
-            if old_closed and old_polyline.points:
-                old_polyline.points.append(old_polyline.points[0])
-            drawing.paths.append(old_polyline)
+            layer_, owner, closed, is_3d, corners = old_polyline
+            if corners:
+                points = polyline_points(corners, closed)
+                drawing.paths.append(Path(layer_, points if is_3d else ocs(owner, points)))
             old_polyline = None
 
         elif kind == "TEXT":
             # A text that is not left-aligned is placed by its second point.
             justified = first(data, 72, "0") != "0" or first(data, 73, "0") != "0"
             where = point(data, 11, 21) if justified else point(data, 10, 20)
-            drawing.texts.append(Text(layer, first(data, 1, ""), where))
+            drawing.texts.append(Text(layer, first(data, 1, ""), ocs(data, [where])[0],
+                                      first(data, 5), float(first(data, 40, "0"))))
 
         elif kind == "MTEXT":
             # Long text is split into pieces: code 3 for each full piece,
             # then code 1 for the last one.
             value = "".join(v for c, v in data if c == 3) + first(data, 1, "")
-            drawing.texts.append(Text(layer, clean_mtext(value), point(data, 10, 20)))
+            drawing.texts.append(Text(layer, clean_mtext(value), point(data, 10, 20),
+                                      first(data, 5), float(first(data, 40, "0"))))
 
+        elif kind in ("MULTILEADER", "MLEADER"):
+            drawing.texts += multileader_texts(layer, data)
+
+        elif kind == "LEADER":
+            # Its points: the arrow tip first. Code 340 names its text.
+            drawing.leaders.append(Leader(layer, all_points(data), first(data, 340)))
+
+    join_leaders(drawing)
     return drawing
