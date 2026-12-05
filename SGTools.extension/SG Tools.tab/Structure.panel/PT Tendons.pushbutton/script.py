@@ -35,6 +35,9 @@ Good to know:
   the table.
 - Click a point in the heights table to see it in the plan,
   ringed in orange, with the texts its height comes from.
+- Look around (under the table) lets you zoom and pan the plan
+  while the table waits. Click a text to use its number for the
+  chosen point; Esc goes back to the table.
 - Picked lines turn teal in plan views.
 - Shift+click to choose the layers, level and heights again.
 - Each OK is one undo step (Ctrl+Z).
@@ -49,7 +52,8 @@ import json
 import os
 
 from pyrevit import revit, DB, forms, script, EXEC_PARAMS
-from Autodesk.Revit.UI.Selection import ISelectionFilter, ObjectType, PickBoxStyle
+from Autodesk.Revit.UI.Selection import (
+    ISelectionFilter, ObjectSnapTypes, ObjectType, PickBoxStyle)
 from Autodesk.Revit.Exceptions import OperationCanceledException
 
 from sgtools import STYLES, bundles, dxf, jsontext, ptrevit, tendons, units
@@ -129,6 +133,16 @@ class BundleFilter(ISelectionFilter):
 
     def AllowElement(self, element):
         return ptrevit.saved_data(element) is not None
+
+    def AllowReference(self, reference, point):
+        return False
+
+
+class NothingFilter(ISelectionFilter):
+    """Nothing can be picked: the user only looks around, then presses Esc."""
+
+    def AllowElement(self, element):
+        return False
 
     def AllowReference(self, reference, point):
         return False
@@ -487,6 +501,7 @@ class BundleWindow(forms.WPFWindow):
         self.Top = -10000
         self.area = __revit__.DrawingAreaExtents  # Revit's drawing area, in pixels
         self.highlight = highlight  # shows a chosen point in the view
+        self.placed = False  # window_loaded has put the window in place
         self.result = None
         self.values = None
         self.rows_by_line = None
@@ -535,7 +550,11 @@ class BundleWindow(forms.WPFWindow):
 
     def window_loaded(self, sender, args):
         """Put the window at the right of Revit's drawing area (not over
-        its middle), so the plan beside it can show a chosen point."""
+        its middle), so the plan beside it can show a chosen point. Only
+        the first time: after Look around it stays where it was."""
+        if self.placed:
+            return
+        self.placed = True
         scale = VisualTreeHelper.GetDpi(self)
         area = self.area
         screen = Screen.FromRectangle(ScreenRectangle(
@@ -654,11 +673,23 @@ class BundleWindow(forms.WPFWindow):
     def chooser(self, height):
         """What a choice button does: put its height in the selected row."""
         def choose(sender, args):
-            at = self.heights_grid.SelectedIndex
-            if at >= 0:
-                self.heights_grid.CommitEdit(DataGridEditingUnit.Row, True)
-                self.table.Rows[at]["Height"] = height
+            self.use_height(self.heights_grid.SelectedIndex, height)
         return choose
+
+    def use_height(self, at, height):
+        """Put a height (as text, in the project's units) in row 'at'."""
+        if 0 <= at < self.table.Rows.Count:
+            self.heights_grid.CommitEdit(DataGridEditingUnit.Row, True)
+            self.table.Rows[at]["Height"] = height
+
+    def look_clicked(self, sender, args):
+        """Look around in the view. Hiding a window shown with ShowDialog
+        ends ShowDialog without closing the window: open_window then lets
+        the user zoom and pan, and shows this same window again, with
+        everything in it as it was."""
+        self.heights_grid.CommitEdit(DataGridEditingUnit.Row, True)
+        self.result = "look"
+        self.Hide()
 
     def line_changed(self, sender, args):
         if self.loading:
@@ -793,16 +824,74 @@ class BundleWindow(forms.WPFWindow):
         self.DragMove()
 
 
-def open_window(summary, datas, problems, allow_layer, highlight=None, sources=None):
+def open_window(summary, datas, problems, allow_layer, highlight=None, sources=None,
+                numbered=None):
     """Open the window for these bundles' settings. 'highlight' shows a
     chosen point in the view; 'sources' are, for each line, the texts on
-    the drawing each height point comes from. Returns the window."""
+    the drawing each height point comes from; 'numbered' are the
+    drawing's texts with a number, which Look around lets the user click.
+    Returns the window."""
     window = BundleWindow(summary, datas, problems, sorted(ptrevit.anchor_types(doc)),
                           allow_layer, highlight, sources)
-    window.ShowDialog()
+    while True:
+        window.result = None
+        window.ShowDialog()
+        if window.result != "look":
+            break
+        look_around(window, highlight, numbered)
     if highlight is not None:
         highlight.mark([], [])  # take the point marks away
     return window
+
+
+def look_around(window, highlight, numbered):
+    """While the user zooms and pans the view the usual Revit way, the
+    table stays in sight, faded and closed to clicks. A click on a text
+    with a number puts that number in the chosen point's Height; Esc goes
+    back to the table."""
+    at = window.heights_grid.SelectedIndex
+    can_take = bool(numbered) and 0 <= at < window.table.Rows.Count
+    if can_take:
+        hint = "Click a text to use its number for point {}. Esc: back to the table".format(at + 1)
+    else:
+        hint = "Esc: back to the table"
+    if highlight is not None:
+        highlight.work_plane()  # Revit needs one to let the user click a point
+    window.IsEnabled = False
+    window.Opacity = 0.6
+    window.ShowActivated = False  # the keyboard stays with Revit, for Esc
+    window.Show()
+    banner = PickBanner("Look around: zoom and pan as usual", __revit__, hint=hint)
+    banner.show()
+    prompt = "Zoom and pan as usual. Esc: back to the table"
+    try:
+        while True:
+            try:
+                click = uidoc.Selection.PickPoint(getattr(ObjectSnapTypes, "None"), prompt)
+            except OperationCanceledException:
+                return
+            except Exception:
+                # Revit could not let the user click a point here (no work
+                # plane): looking only, until Esc.
+                try:
+                    uidoc.Selection.PickObject(ObjectType.Element, NothingFilter(), prompt)
+                except OperationCanceledException:
+                    pass
+                return
+            if not can_take:
+                continue  # nothing to fill in: clicks do nothing
+            found = tendons.text_at((click.X * ptrevit.MM, click.Y * ptrevit.MM), numbered)
+            if found is None:
+                banner.set_message("No text with a number there: click on the text itself")
+                continue
+            window.use_height(at, ptrevit.show(doc, found[1]))
+            return
+    finally:
+        banner.Close()
+        window.Hide()
+        window.Opacity = 1.0
+        window.ShowActivated = True
+        window.IsEnabled = True
 
 
 def apply_answers(window, datas):
@@ -905,6 +994,7 @@ def make_from_drawing(mode):
     shared = tendons.share_cgs_texts(model, [(f[1], f[4]) for f in settings["families"]])
     families = [tendons.Family(model, f[0], f[1], f[2], f[3], shared[f[1]], read_value)
                 for f in settings["families"]]
+    numbered = tendons.numbered_texts(model, read_value)  # for Look around
 
     # 4. Pick lines, check them in the window, build. Again until Esc.
     #    The picked lines stay in colour until the window closes.
@@ -917,7 +1007,8 @@ def make_from_drawing(mode):
             if not picked:
                 forms.alert("No tendon line there. Pick again, or press Esc to stop.")
                 continue
-            window, datas, old = check_lines(picked, families, settings, dxf_path, highlight)
+            window, datas, old = check_lines(picked, families, settings, dxf_path,
+                                             highlight, numbered)
         finally:
             highlight.close()  # before building: the highlight is never kept
         if window.result != "ok":
@@ -926,7 +1017,7 @@ def make_from_drawing(mode):
         report(*build_all(datas, old, "PT Tendons"))
 
 
-def check_lines(picked, families, settings, dxf_path, highlight):
+def check_lines(picked, families, settings, dxf_path, highlight, numbered=None):
     """Open the window for the picked lines. If the user asks for every
     line on their layers, pick those and open it again.
     Returns (the closed window, each line's settings, the old bundles
@@ -980,7 +1071,7 @@ def check_lines(picked, families, settings, dxf_path, highlight):
                                   + (" ..." if len(datas) > 6 else ""))
         if old:
             summary += " (already made: OK replaces them)"
-        window = open_window(summary, datas, problems, True, highlight, sources)
+        window = open_window(summary, datas, problems, True, highlight, sources, numbered)
         if window.result != "layer":
             return window, datas, old
         layers = set(line.layer for _, line in picked)

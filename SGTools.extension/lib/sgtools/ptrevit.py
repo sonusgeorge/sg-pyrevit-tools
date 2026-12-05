@@ -259,6 +259,23 @@ class Highlight(object):
                 self.marks += self.ring(x, y, max(radius, size * 0.5), light)
         self.change(work)
 
+    def work_plane(self):
+        """Give the view a work plane at its level if it has none: Revit
+        needs one to let the user click a point in the view. Taken away
+        again by close(), with everything else. If Revit refuses, the
+        highlight stays as it is (clicking a point will not work)."""
+        if self.group is None or self.view.SketchPlane is not None:
+            return
+        transaction = DB.Transaction(self.doc, "PT Tendons: work plane")
+        transaction.Start()
+        try:
+            plane = DB.Plane.CreateByNormalAndOrigin(DB.XYZ.BasisZ, DB.XYZ(0, 0, self.z))
+            self.view.SketchPlane = DB.SketchPlane.Create(self.doc, plane)
+            transaction.Commit()
+        except Exception:
+            if transaction.GetStatus() == DB.TransactionStatus.Started:
+                transaction.RollBack()
+
     # ------------------------------------------------ drawing
 
     def change(self, work):

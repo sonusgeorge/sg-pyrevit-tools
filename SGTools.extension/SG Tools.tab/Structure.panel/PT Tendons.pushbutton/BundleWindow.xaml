@@ -131,7 +131,7 @@
                 <DockPanel Grid.Row="1" Grid.Column="2" Margin="0,12,0,0">
                     <TextBlock DockPanel.Dock="Top" Style="{StaticResource SG.Label}" Text="Heights along the line"/>
                     <TextBlock DockPanel.Dock="Top" Foreground="{StaticResource SG.Muted}" TextWrapping="Wrap" Margin="0,2,0,6"
-                               Text="Click a point to see it in the plan, ringed in orange, with the texts its height comes from. Pink: no height on the drawing. Amber: the drawing has heights that disagree; pick one below the table. Double-click a cell (or click it and type) to change it. Distances are measured from the start of the line."/>
+                               Text="Click a point to see it in the plan, ringed in orange, with the texts its height comes from. Pink: no height on the drawing. Amber: the drawing has heights that disagree; pick one below the table. Look around lets you zoom and pan the plan, and click a text to use its number. Double-click a cell (or click it and type) to change it. Distances are measured from the start of the line."/>
 
                     <!-- Several lines: which line's points the table shows -->
                     <DockPanel x:Name="line_row" DockPanel.Dock="Top" Margin="0,0,0,6">
@@ -145,6 +145,9 @@
                                 Click="add_point" MinWidth="100"/>
                         <Button Style="{StaticResource SG.Button}" Content="Remove point"
                                 Click="remove_point" Margin="8,0,0,0" MinWidth="100"/>
+                        <Button Style="{StaticResource SG.Button}" Content="Look around"
+                                Click="look_clicked" Margin="8,0,0,0" MinWidth="100"
+                                ToolTip="Zoom and pan the plan the usual way while the table waits. Click a text to use its number for the chosen point. Esc comes back here."/>
                     </StackPanel>
 
                     <!-- An amber point: one button for each height written there.

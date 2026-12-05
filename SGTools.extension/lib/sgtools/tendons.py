@@ -178,6 +178,29 @@ def anchor_cgs(pairs):
     return pairs[0][0], None
 
 
+def numbered_texts(drawing, read_value=first_number):
+    """Every text on the drawing with a number in it, on any layer, as
+    (text, number in mm): the texts a user may click to take a height."""
+    found = []
+    for text in drawing.texts:
+        value = read_value(text.value)
+        if value is not None:
+            found.append((text, value))
+    return found
+
+
+def text_at(point, numbered, reach=1.2):
+    """The (text, number) the user clicked at point (x, y): the nearest
+    text whose letters are around the point (within 'reach' times the
+    size of the text), or None if the click is not on a text."""
+    best = None
+    for text, value in numbered:
+        far = distance(point, text.middle)
+        if far <= max(text.size, text.height) * reach and (best is None or far < best[0]):
+            best = (far, text, value)
+    return None if best is None else (best[1], best[2])
+
+
 def reading_order(path):
     """Sort tendons that run along X from bottom to top, and tendons that
     run along Y from left to right."""
