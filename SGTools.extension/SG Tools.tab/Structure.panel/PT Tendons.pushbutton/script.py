@@ -52,7 +52,7 @@ from pyrevit import revit, DB, forms, script, EXEC_PARAMS
 from Autodesk.Revit.UI.Selection import ISelectionFilter, ObjectType, PickBoxStyle
 from Autodesk.Revit.Exceptions import OperationCanceledException
 
-from sgtools import STYLES, bundles, dxf, ptrevit, tendons, units
+from sgtools import STYLES, bundles, dxf, jsontext, ptrevit, tendons, units
 from sgtools.banner import PickBanner
 
 import clr
@@ -99,11 +99,11 @@ SHIFT_CLICK = EXEC_PARAMS.config_mode  # True when the button was Shift+clicked
 # ---------------------------------------------------------------- remembering
 
 def remembered(name, default):
-    return json.loads(config.get_option(name, json.dumps(default)))
+    return json.loads(config.get_option(name, jsontext.dumps(default)))
 
 
 def remember(name, value):
-    config.set_option(name, json.dumps(value))
+    config.set_option(name, jsontext.dumps(value))
     script.save_config()
 
 
@@ -401,7 +401,7 @@ def source_texts(pairs):
     letters are (middle and size, in mm) and whether it has a leader."""
     if not pairs:
         return ""
-    return json.dumps([{"mm": value, "text": text.value.strip(),
+    return jsontext.dumps([{"mm": value, "text": text.value.strip(),
                         "at": [text.middle[0], text.middle[1]], "size": text.size,
                         "leader": text.arrow is not None} for value, text in pairs])
 
@@ -496,7 +496,7 @@ class BundleWindow(forms.WPFWindow):
         # A value shared by every bundle is shown; one that differs shows (varies).
         self.shown = {}
         for key in VALUE_KEYS:
-            found = set(json.dumps(d[key]) for d in datas)
+            found = set(jsontext.dumps(d[key]) for d in datas)
             self.shown[key] = json.loads(found.pop()) if len(found) == 1 else VARIES
         self.count_box.Text = str(self.shown["count"])
         for key in LENGTH_KEYS:
@@ -1019,7 +1019,7 @@ def edit_bundles():
             element = doc.GetElement(ref)
             chosen.append((element, ptrevit.saved_data(element)))
 
-    datas = [json.loads(json.dumps(d)) for _, d in chosen]  # copies to change
+    datas = [json.loads(jsontext.dumps(d)) for _, d in chosen]  # copies to change
     summary = datas[0]["name"] if len(datas) == 1 else "{} bundles".format(len(datas))
     # The bundles' lines in teal, and the chosen point, while the window is open.
     highlight = ptrevit.Highlight(doc, uidoc)

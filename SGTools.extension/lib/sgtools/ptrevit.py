@@ -23,7 +23,7 @@ from Autodesk.Revit.DB.ExtensibleStorage import (
     AccessLevel, Entity, Schema, SchemaBuilder)
 from Autodesk.Revit.DB.Structure import StructuralType
 
-from sgtools import bundles, tendons
+from sgtools import bundles, jsontext, tendons
 
 MM = 304.8  # millimetres in one foot: Revit works in feet inside
 
@@ -499,7 +499,7 @@ def saved_data(element):
 
 def save_data(element, data):
     entity = Entity(schema())
-    entity.Set[System.String]("Data", json.dumps(data))
+    entity.Set[System.String]("Data", jsontext.dumps(data))
     element.SetEntity(entity)
 
 
