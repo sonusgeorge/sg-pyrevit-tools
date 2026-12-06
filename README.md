@@ -2,7 +2,7 @@
 
 A pyRevit extension of Revit tools for architectural and structural modelling. I'm building it to learn the Revit API, one small tool at a time.
 
-Each tool here is rebuilt in C# in [sg-csharp-tools](https://github.com/sonusgeorge/sg-csharp-tools).
+Each tool is also being rebuilt in C#, one at a time, in [sg-csharp-tools](https://github.com/sonusgeorge/sg-csharp-tools).
 
 ## Tools
 
@@ -125,6 +125,45 @@ All the changes are one undo step.
 - In a viewport that is rotated on the sheet, a copied note comes in turned as well, so the tool turns it back with `AngleOnPlaneTo` and `RotateElement`.
 - During research, real changes can be tried inside a transaction that is rolled back afterwards, so the model is left exactly as it was.
 - The shared teal banner gained `show_for(seconds)`, which closes it with a WPF `DispatcherTimer`. Auto Number Views now uses it too, in place of Revit's notification balloon, so the pyRevit and C# tools end the same way.
+
+### PT Tendons
+
+**Ribbon:** SG Tools tab, Structure panel
+
+**The problem.** A post-tensioning drawing shows each tendon as a line in plan, with its chair and CGS heights written as text along it. Modelling those tendons in Revit by hand means drawing every tendon in 3D, one height at a time, and doing it again whenever the drawing changes.
+
+**What the tool does.** It reads the tendon lines, support lines and height texts of the linked PT drawing and turns each tendon line you pick into a bundle of 3D tendons: side by side along the span, spread apart near the anchors, at the heights written on the drawing. Anchor families can be placed at each end. Each bundle keeps its settings, so it can be edited and rebuilt later.
+
+**How to use it**
+
+1. Link the PT drawing (Insert > Link CAD). Save a DXF of it next to the linked file, or link the DXF itself.
+2. Click **PT Tendons** and choose **Click tendon lines** or **Drag a box**.
+3. The first time, choose the layers, the level and the heights.
+4. Click tendon lines one at a time: each turns teal (click it again to unpick it). Press Esc when done. Or drag a box across them.
+5. Check the window: number of tendons, spread, transition, end types, anchor families and heights. Click **OK**.
+6. Pick more lines, or press Esc to stop.
+7. To change bundles later, choose **Edit bundles**.
+
+Each OK is one undo step.
+
+**Good to know**
+
+- Revit can't read the text in a linked DWG, so the heights are read from the DXF.
+- Tendon lines may be straight or curved (arcs, and polylines with arcs).
+- A height or CGS text with a leader counts where its arrow points.
+- Each family has its own CGS layer; families may share one.
+- Heights in feet and fractional inches (4 3/8") are understood.
+- A missing height is never guessed: it shows as a pink cell in the heights table for you to fill in. An amber cell is a point where the drawing's heights disagree: pick one of them below the table.
+- Click a point in the heights table to see it in the plan, ringed in orange, with the texts its height comes from. **Look around**, under the table, lets you zoom and pan the plan while the table waits.
+- Shift+click the button to choose the layers, level and heights again.
+
+**Tested in:** Revit 2027. Not yet run in Revit 2024, 2025 or 2026.
+
+**How it is built**
+
+- Revit can't read text inside a linked DWG, so `sgtools/dxf.py` reads the DXF file itself: lines, polylines, arcs, texts and leaders, with their layers. It is plain Python, so it runs in pyRevit and can be tested outside Revit.
+- `sgtools/tendons.py` works out each tendon's 3D points from the drawing, also in plain Python with no Revit.
+- Each bundle is one Generic Model `DirectShape` holding all its tendons. Its settings are saved on it as JSON in Revit's extensible storage, so the tool can open a bundle again and rebuild it without the drawing.
 
 ## Install
 
