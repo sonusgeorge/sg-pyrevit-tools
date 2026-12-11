@@ -389,26 +389,56 @@ class Highlight(object):
 
 # ---------------------------------------------------------------- solids
 
-# How many flat sides each round tendon gets, and how much the curve may
-# turn before another ring of points is needed.
+# How many flat sides each round tendon gets, and when the tube needs
+# another ring of points along the tendon.
 SIDES = 12
-TURN = math.radians(1.0)
+TURN = math.radians(1.0)  # where the curve has turned this much
+STEP = 50.0               # mm: the curve is looked at this often
+MAX_GAP = 500.0           # mm: never more than this between two rings
+MIN_GAP = 1.0             # mm: points closer than this make faces too small
 
 
 def tube_path(points):
-    """Points along a smooth curve through the given points (in feet):
-    close together where it bends, far apart where it runs straight."""
+    """Points (in feet) along a smooth curve through the given points
+    (in mm), for the rings of the tube: every given point (where the tool
+    knows the tendon's height), a point wherever the curve has turned
+    TURN since the last one, and at least one every MAX_GAP.
+
+    Why MAX_GAP: with only the TURN rule, a long tendon with a gentle
+    drape turned less than 1 degree anywhere, so it came out flat
+    (a drawing linked in feet instead of inches, found 2026-12-06)."""
     xyz = List[DB.XYZ]()
     for x, y, z in points:
         xyz.Add(DB.XYZ(x / MM, y / MM, z / MM))
-    dense = list(DB.HermiteSpline.Create(xyz, False).Tessellate())
-    kept = [dense[0]]
-    for i in range(1, len(dense) - 1):
-        before = dense[i] - kept[-1]
-        after = dense[i + 1] - dense[i]
-        if before.GetLength() > 1e-9 and after.GetLength() > 1e-9                 and before.AngleTo(after) > TURN:
-            kept.append(dense[i])
-    kept.append(dense[-1])
+    spline = DB.HermiteSpline.Create(xyz, False)
+
+    # Look at the curve every STEP, piece by piece between the given
+    # points. Revit's Parameters say where each given point lies on the
+    # curve. Each look is (point, True if it is a given point).
+    params = list(spline.Parameters)
+    looks = [(spline.Evaluate(params[0], False), True)]
+    for a, b in zip(params, params[1:]):
+        steps = max(1, int(math.ceil((b - a) * MM / STEP)))
+        for i in range(1, steps + 1):
+            looks.append((spline.Evaluate(a + (b - a) * i / steps, False), i == steps))
+
+    # Keep the looks that need a ring.
+    kept = [looks[0][0]]
+    for i in range(1, len(looks) - 1):
+        point, given = looks[i]
+        following = looks[i + 1][0]
+        if point.DistanceTo(kept[-1]) * MM < MIN_GAP:
+            continue
+        before = point - kept[-1]
+        after = following - point
+        turned = after.GetLength() > 1e-9 and before.AngleTo(after) > TURN
+        too_far = following.DistanceTo(kept[-1]) * MM > MAX_GAP
+        if given or turned or too_far:
+            kept.append(point)
+    # The far end, in place of a kept point too close to it.
+    if len(kept) > 1 and looks[-1][0].DistanceTo(kept[-1]) * MM < MIN_GAP:
+        kept.pop()
+    kept.append(looks[-1][0])
     return kept
 
 

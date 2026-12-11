@@ -29,6 +29,9 @@ Good to know:
 - A height or CGS text with a leader counts where its arrow points.
 - Each family has its own CGS layer; families may share one.
 - Heights in feet and fractional inches (4 3/8") are understood.
+- A drawing linked in feet shows its size before anything is
+  made. Feet-and-inch drawings are usually drawn in inches: if
+  the size is too big, link the drawing again in inches.
 - A missing height is never guessed: it shows as a pink cell in
   the heights table for you to fill in. An amber cell is a point
   where the drawing's heights disagree: pick one of them below
@@ -42,7 +45,7 @@ Good to know:
 - Shift+click to choose the layers, level and heights again.
 - Each OK is one undo step (Ctrl+Z).
 ____________________________________________________________________
-Version 1.2 (December 2026). Tested in Revit 2027.
+Version 1.2.1 (December 2026). Tested in Revit 2027.
 Press F1 for the full guide."""
 __title__ = "PT\nTendons"
 __author__ = "Sonu George"
@@ -951,6 +954,27 @@ def report(made, tendon_count, problems):
 
 # ---------------------------------------------------------------- making bundles
 
+FEET_GO_ON = "Continue: the drawing really is in feet"
+
+
+def check_feet(model, layers):
+    """A feet-and-inch drawing is nearly always drawn in inches. A DXF
+    without $INSUNITS can be linked as feet by mistake, which makes it
+    12 times too big, and nothing complains (found 2026-12-06). So show
+    how big the tendon lines are, and let the user stop."""
+    xs = [x for p in model.paths if p.layer in layers for x, y in p.points]
+    ys = [y for p in model.paths if p.layer in layers for x, y in p.points]
+    choice = forms.alert(
+        u"The drawing is linked in feet, so its tendons cover {:.0f} m × {:.0f} m."
+        .format((max(xs) - min(xs)) / 1000.0, (max(ys) - min(ys)) / 1000.0),
+        sub_msg="Feet-and-inch drawings are usually drawn in inches. If that size "
+                "is too big, remove the link and link the drawing again "
+                "(Insert > Link CAD) with Import units: Inches.",
+        options=["Stop, so I can link the drawing again in inches", FEET_GO_ON])
+    if choice != FEET_GO_ON:
+        script.exit()
+
+
 def make_from_drawing(mode):
     # 1. The linked PT drawing, and the DXF beside it.
     link = choose_link()
@@ -990,6 +1014,8 @@ def make_from_drawing(mode):
                     sub_msg="Check that the DXF was saved from the linked drawing, "
                             "or Shift+click to choose the layers again.", exitscript=True)
     model = drawing.converted(convert)
+    if unit_name == "feet":
+        check_feet(model, tendon_layers)
     read_value = units.inch_text_to_mm if unit_name in ("inches", "feet") else tendons.first_number
     shared = tendons.share_cgs_texts(model, [(f[1], f[4]) for f in settings["families"]])
     families = [tendons.Family(model, f[0], f[1], f[2], f[3], shared[f[1]], read_value)
