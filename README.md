@@ -153,6 +153,7 @@ Each OK is one undo step.
 - A height or CGS text with a leader counts where its arrow points.
 - Each family has its own CGS layer; families may share one.
 - Heights in feet and fractional inches (4 3/8") are understood.
+- A drawing linked in feet shows its size before anything is made. Feet-and-inch drawings are usually drawn in inches, and a DXF that doesn't say its units can be linked as feet by mistake, 12 times too big. If the size is too big, link the drawing again with Import units: Inches.
 - A missing height is never guessed: it shows as a pink cell in the heights table for you to fill in. An amber cell is a point where the drawing's heights disagree: pick one of them below the table.
 - Click a point in the heights table to see it in the plan, ringed in orange, with the texts its height comes from. **Look around**, under the table, lets you zoom and pan the plan while the table waits.
 - Shift+click the button to choose the layers, level and heights again.
@@ -164,6 +165,7 @@ Each OK is one undo step.
 - Revit can't read text inside a linked DWG, so `sgtools/dxf.py` reads the DXF file itself: lines, polylines, arcs, texts and leaders, with their layers. It is plain Python, so it runs in pyRevit and can be tested outside Revit.
 - `sgtools/tendons.py` works out each tendon's 3D points from the drawing, also in plain Python with no Revit.
 - Each bundle is one Generic Model `DirectShape` holding all its tendons. Its settings are saved on it as JSON in Revit's extensible storage, so the tool can open a bundle again and rebuild it without the drawing.
+- Each tendon is a tube of flat faces (Revit's Hidden Line style failed to draw smooth swept tendons). The tube gets a ring of points at every known height, wherever the curve bends, and at least every 500 mm. Without that last rule, a long tendon with a gentle drape came out flat.
 
 ## Install
 
