@@ -19,7 +19,7 @@ Good to know:
 - Sizes are rounded to 0.1 mm.
 - Shift+click to pick a different save folder.
 ____________________________________________________________________
-Version 0.1 (December 2026). Not yet tested in Revit."""
+Version 0.1 (December 2026). Tested in Revit 2027."""
 __title__ = "Base\nCabinet"
 __author__ = "Sonu George"
 

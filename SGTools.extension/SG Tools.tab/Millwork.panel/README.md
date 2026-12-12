@@ -4,7 +4,7 @@
 
 The start of a tool that makes custom millwork families. This first phase has one button, **Base Cabinet**, which makes a base cabinet of a fixed size: no parameters yet, no doors or shelves, just the solid shape.
 
-**Status:** written and checked outside Revit, but not yet run in Revit. The checklist below is the first test.
+**Status:** tested in Revit 2027: the button makes, loads and places the cabinet, its sizes are right, and it fits the template's reference planes. Not yet run in Revit 2024. Written to be compatible with 2024 to 2026.
 
 ## What the Base Cabinet button does
 
@@ -59,7 +59,7 @@ The origin, the point the cabinet hangs on while you place it, is **the middle o
 | `Base Cabinet.pushbutton/BaseCabinetWindow.xaml` | The layout of the window: the five boxes with their names and "mm", the red message area, and the Cancel and Create buttons. Layout only, no logic. It uses the shared SG Tools look from `lib/sgtools/styles.xaml`. |
 | `Base Cabinet.pushbutton/icon.png`, `icon.dark.png` | The button picture, for Revit's light and dark themes. |
 | `lib/sgtools/cabinet.py` | **The cabinet maths**, kept apart so it can be moved to C# later. It holds the five sizes and their starting values, reads and checks what was typed, works out the family name, works out where the two blocks go, and turns mm into feet (Revit's own unit inside). It is plain Python: its only Revit call is the unit conversion (`UnitUtils.ConvertToInternalUnits` with `UnitTypeId.Millimeters`). Outside Revit it divides by 304.8 instead, so it can be tested on its own. |
-| `lib/sgtools/millworkrevit.py` | **The Revit side.** It finds the Metric Casework template, makes the new family, draws each block as a solid extrusion, saves and closes the family, loads it into the project (replacing one of the same name), and starts the placing. Each change to a model is wrapped in its own Transaction. |
+| `lib/sgtools/millworkrevit.py` | **The Revit side.** It finds the Metric Casework template, makes the new family, sets its Width, Depth and Height, finds the point the family is placed by, draws each block as a solid extrusion from there, saves and closes the family, loads it into the project (replacing one of the same name), and starts the placing. Each change to a model is wrapped in its own Transaction. |
 
 The button also reuses two shared files that were already there and are unchanged: `lib/sgtools/styles.xaml` (the SG Tools look) and `lib/sgtools/banner.py` (the teal banner at the top of the drawing area).
 
@@ -76,12 +76,13 @@ Each was checked against Autodesk's official Revit API documentation (the API re
 
 - `Application.FamilyTemplatePath` and `Application.NewFamilyDocument(template)` to start the family.
 - `Plane.CreateByNormalAndOrigin`, `SketchPlane.Create(doc, plane)`, `Line.CreateBound`, `CurveArray`, `CurveArrArray` and `FamilyItemFactory.NewExtrusion(True, profile, sketchPlane, end)` to draw each block. `Extrusion.StartOffset` lifts the carcass onto the toe kick.
+- `FamilyManager.Parameter(name)` and `FamilyManager.Set` to give the template's own Width, Depth and Height the cabinet's sizes, so schedules are right and the reference planes move to fit. `ReferencePlane.BubbleEnd` tells where the `Center (Left/Right)` and `Back` planes are. They cross at the point the family is placed by, which is 44.7 mm from the family's zero point in this template.
 - `Document.SaveAs(path, SaveAsOptions)` with `OverwriteExistingFile = True`, then `Document.Close(False)`.
 - `Document.LoadFamily(path, IFamilyLoadOptions, out Family)` inside a Transaction, with `IFamilyLoadOptions` answering "replace it" when the family is already loaded. Then `Family.GetFamilySymbolIds()` and `FamilySymbol.Activate()`.
 - `UIDocument.PromptForFamilyInstancePlacement(symbol)`, called outside any Transaction, because Revit opens its own.
 - `UnitUtils.ConvertToInternalUnits(value, UnitTypeId.Millimeters)` for mm to feet.
 
-## Test checklist for tonight
+## Test checklist
 
 Before you start: get the `millwork-phase-1` branch, then in Revit click **pyRevit tab > Reload** (a new panel and new `lib` files need a reload). Use a test project, not a live one. Make an empty test folder, for example `C:\Temp\Millwork`.
 
@@ -126,7 +127,7 @@ Before you start: get the `millwork-phase-1` branch, then in Revit click **pyRev
 11. **Open your test folder in File Explorer.**
     You should see `Base Cabinet W600 H870 D560.rfa`.
 12. **In the Project Browser, open Families > Casework.**
-    You should see `Base Cabinet W600 H870 D560`, with one type under it. Note the type's name (I expect it to be the same as the family name).
+    You should see `Base Cabinet W600 H870 D560`, with one type under it. The type has the same name as the family.
 13. **Click one placed cabinet.**
     The ribbon should show **Modify | Casework**.
 14. **Open a 3D view and look at a cabinet from the front and from the side.**
@@ -141,7 +142,7 @@ Before you start: get the `millwork-phase-1` branch, then in Revit click **pyRev
 ### E. Inside the family
 
 18. **Select a cabinet and click Edit Family.**
-    In the Ref. Level plan you should see the outline of the two blocks. Select each block: both should be Solid extrusions. Open a Left or Right elevation: you should see the toe kick recess at the front. Also note where the template's own reference planes are compared with the cabinet. I expect the centre left-to-right plane to run through the middle of the cabinet, but I could not see the template, so if the planes sit somewhere odd (for example across the middle of the depth), tell me.
+    In the Ref. Level plan you should see the outline of the two blocks. Select each block: both should be Solid extrusions. Open a Left or Right elevation: you should see the toe kick recess at the front. The template's own reference planes should fit the cabinet: Left, Right, Front and Back on its sides, and Center (Left/Right) through the middle. In Family Types, Width, Depth and Height should be the cabinet's sizes.
 19. **Close the family editor without saving.**
 
 ### F. Running it again
@@ -158,7 +159,7 @@ Before you start: get the `millwork-phase-1` branch, then in Revit click **pyRev
 ### G. Places it should refuse
 
 24. **Open a sheet, run the button and click Create.**
-    I expect the family to be made and loaded, then a message: "The family is loaded, but it can't be placed in this view." Note what actually happens.
+    The family should be made and loaded, then a message should show: "The family is loaded, but it can't be placed in this view." This step has not been confirmed yet.
 25. **Open any family in the family editor and run the button.**
     You should see "Open a project first, then run this tool." and nothing else.
 

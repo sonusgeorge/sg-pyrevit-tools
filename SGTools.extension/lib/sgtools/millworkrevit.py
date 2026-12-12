@@ -14,8 +14,15 @@ import clr
 from pyrevit import DB
 from Autodesk.Revit.Exceptions import OperationCanceledException
 
+from sgtools.cabinet import mm_to_feet
+
 # The metric Casework family template that ships with Revit.
 TEMPLATE_NAME = "Metric Casework.rft"
+
+# The two reference planes in that template that cross at the point the
+# family is placed by.
+CENTRE_PLANE = "Center (Left/Right)"
+BACK_PLANE = "Back"
 
 
 # ---------------------------------------------------------------- template
@@ -52,9 +59,45 @@ def find_casework_template(app):
 
 # ---------------------------------------------------------------- the family
 
-def extrude_box(family_doc, box):
+def set_sizes(family_doc, cabinet):
+    """Give the template's own Width, Depth and Height the cabinet's
+    sizes, so schedules show the real ones. The template's reference
+    planes move to fit. Must be called inside a Transaction."""
+    manager = family_doc.FamilyManager
+    for name, mm in [("Width", cabinet.width),
+                     ("Depth", cabinet.depth),
+                     ("Height", cabinet.height)]:
+        parameter = manager.get_Parameter(name)
+        if parameter is None:
+            raise Exception("The template has no parameter called " + name)
+        manager.Set(parameter, mm_to_feet(mm))
+    # Make Revit move the planes now, before they are read.
+    family_doc.Regenerate()
+
+
+def find_plane(family_doc, name):
+    """The reference plane with this name. Stops with an error if it is
+    missing, because the cabinet would then land in the wrong place."""
+    planes = DB.FilteredElementCollector(family_doc).OfClass(DB.ReferencePlane)
+    for plane in planes:
+        if plane.Name == name:
+            return plane
+    raise Exception("The template has no reference plane called " + name)
+
+
+def placing_point(family_doc):
+    """The point the family is placed by, at floor level, in feet: where
+    the centre plane crosses the back plane. It is not at zero in the
+    Metric Casework template: the centre plane is at x = 44.7 mm."""
+    x = find_plane(family_doc, CENTRE_PLANE).BubbleEnd.X
+    y = find_plane(family_doc, BACK_PLANE).BubbleEnd.Y
+    return DB.XYZ(x, y, 0.0)
+
+
+def extrude_box(family_doc, box, origin):
     """Draw one block of the cabinet as a solid extrusion. 'box' is a
-    cabinet.Box in feet.
+    cabinet.Box in feet, and 'origin' is the point it is measured from
+    (see placing_point).
 
     The outline is drawn on a flat plane at floor level (z = 0) and
     extruded up to the top of the box. Then its start is lifted to the
@@ -63,7 +106,8 @@ def extrude_box(family_doc, box):
     floor = DB.Plane.CreateByNormalAndOrigin(DB.XYZ.BasisZ, DB.XYZ.Zero)
     sketch_plane = DB.SketchPlane.Create(family_doc, floor)
 
-    corners = [DB.XYZ(x, y, 0.0) for x, y in box.plan_corners()]
+    corners = [DB.XYZ(origin.X + x, origin.Y + y, 0.0)
+               for x, y in box.plan_corners()]
     outline = DB.CurveArray()
     for i in range(len(corners)):
         start = corners[i]
@@ -81,12 +125,15 @@ def extrude_box(family_doc, box):
 
 
 def draw_cabinet(family_doc, cabinet):
-    """Draw the cabinet's solids in the family, as one Transaction."""
+    """Set the family's sizes and draw the cabinet's solids in it, as one
+    Transaction."""
     transaction = DB.Transaction(family_doc, "Draw " + cabinet.name())
     transaction.Start()
     try:
+        set_sizes(family_doc, cabinet)
+        origin = placing_point(family_doc)
         for box in cabinet.solids():
-            extrude_box(family_doc, box.to_feet())
+            extrude_box(family_doc, box.to_feet(), origin)
         transaction.Commit()
     except Exception:
         if transaction.GetStatus() == DB.TransactionStatus.Started:
