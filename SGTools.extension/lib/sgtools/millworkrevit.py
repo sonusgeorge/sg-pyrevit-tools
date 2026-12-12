@@ -3,8 +3,9 @@
 building the cabinet family, loading it into the project, and giving it
 a type for each size.
 
-What the cabinet is made of comes from cabinet.py (its PLANES and PANELS
-lists). This file only turns those lists into Revit elements. It keeps
+What the cabinet is made of comes from cabinet.py (its PLANES, PANELS,
+SHELVES and FORMULAS lists). This file only turns those lists into Revit
+elements. It keeps
 working in mm, and at() and feet() change to feet, the unit Revit works
 in inside, at the last moment.
 """
@@ -24,9 +25,22 @@ TEMPLATE_NAME = "Metric Casework.rft"
 # The plane in that template that runs through the middle of the cabinet.
 CENTRE_PLANE = "Center (Left/Right)"
 
-# The parameters the template does not have, so they are added to it.
+# The sizes the template does not have, so they are added to it.
 NEW_PARAMETERS = [cabinet.PANEL, cabinet.BACK, cabinet.RAIL,
-                  cabinet.TOE_HEIGHT, cabinet.TOE_SETBACK]
+                  cabinet.TOE_HEIGHT, cabinet.TOE_SETBACK,
+                  cabinet.SHELF_SETBACK, cabinet.SHELF_GAP]
+
+# Every size a family made by version 0.2, before there were shelves, has.
+VERSION_02_PARAMETERS = [cabinet.WIDTH, cabinet.HEIGHT, cabinet.DEPTH,
+                         cabinet.PANEL, cabinet.BACK, cabinet.RAIL,
+                         cabinet.TOE_HEIGHT, cabinet.TOE_SETBACK]
+
+# What Revit calls the kinds of parameter in cabinet.FORMULAS.
+KINDS = {
+    "count": DB.SpecTypeId.Int.Integer,
+    "length": DB.SpecTypeId.Length,
+    "yes/no": DB.SpecTypeId.Boolean.YesNo,
+}
 
 MM_PER_FOOT = 304.8
 
@@ -118,7 +132,8 @@ class FamilyBuilder(object):
         self.doc = family_doc
         self.manager = family_doc.FamilyManager
         self.base_cabinet = base_cabinet
-        self.positions = cabinet.plane_positions(base_cabinet.sizes)
+        self.positions = cabinet.plane_positions(base_cabinet.sizes,
+                                                 base_cabinet.shelf_count)
         # Dimensions and locks belong to a view. The plan sees the left,
         # right, front and back faces as lines. The front view sees the
         # tops and bottoms as lines.
@@ -130,27 +145,46 @@ class FamilyBuilder(object):
         self.origin = None
 
     def build(self):
+        # The parameters must all be there before the first plane is
+        # drawn: Revit drops the label of a dimension, without an error,
+        # if its parameter was added later.
         self.add_parameters()
         self.set_sizes()
+        self.set_formulas()
         self.find_template_planes()
         self.add_planes()
         self.add_panels()
 
     def add_parameters(self):
-        """Add the parameters the template does not have, as lengths
-        under Dimensions. False: a type parameter, like Width."""
+        """Add the parameters the template does not have. False: a type
+        parameter, like Width. The sizes and Shelf Count go under
+        Dimensions in Edit Type. The ones Revit works out itself go
+        under Constraints, out of the way."""
         for name in NEW_PARAMETERS:
             self.manager.AddParameter(name, DB.GroupTypeId.Geometry,
                                       DB.SpecTypeId.Length, False)
+        self.manager.AddParameter(cabinet.SHELF_COUNT, DB.GroupTypeId.Geometry,
+                                  DB.SpecTypeId.Int.Integer, False)
+        for name, kind, _formula in cabinet.FORMULAS:
+            self.manager.AddParameter(name, DB.GroupTypeId.Constraints,
+                                      KINDS[kind], False)
 
     def set_sizes(self):
-        """Give the family its sizes, and its one type its name."""
+        """Give the family its sizes and its number of shelves, and its
+        one type its name."""
         self.manager.RenameCurrentType(self.base_cabinet.type_name())
         for name, mm in self.base_cabinet.sizes.items():
             parameter = self.manager.get_Parameter(name)
             if parameter is None:
                 raise Exception("The template has no parameter called " + name)
             self.manager.Set(parameter, feet(mm))
+        self.manager.Set(self.manager.get_Parameter(cabinet.SHELF_COUNT),
+                         self.base_cabinet.shelf_count)
+
+    def set_formulas(self):
+        """Give the parameters in cabinet.FORMULAS their formulas."""
+        for name, _kind, formula in cabinet.FORMULAS:
+            self.manager.SetFormula(self.manager.get_Parameter(name), formula)
         # Make Revit move the template's planes now, before they are used.
         self.doc.Regenerate()
 
@@ -215,19 +249,36 @@ class FamilyBuilder(object):
                                    at(self.origin, *measure[1]))
         dimension = self.doc.FamilyCreate.NewDimension(view, line, between)
         dimension.FamilyLabel = self.manager.get_Parameter(parameter)
+        # Without its label the plane would never move, and nothing would
+        # say so. So check that Revit kept it.
+        if dimension.FamilyLabel is None:
+            raise Exception("Revit did not label the dimension of " + name)
 
     def add_panels(self):
-        """Draw the panels in cabinet.PANELS and lock them to the planes."""
+        """Draw the panels and the shelves, and lock them to the planes.
+        All the shelves are drawn. Each one gets a yes/no parameter that
+        decides whether it shows."""
         floor = DB.SketchPlane.Create(self.doc,
                                       self.references[cabinet.FLOOR])
         drawn = []
-        for name, across, front_to_back, up in cabinet.PANELS:
+        for _name, across, front_to_back, up in cabinet.PANELS + cabinet.SHELVES:
             solid = self.draw_panel(floor, across, front_to_back, up)
             drawn.append((solid, across, front_to_back, up))
         # The solids have no faces to lock until Revit has worked them out.
         self.doc.Regenerate()
         for solid, across, front_to_back, up in drawn:
             self.lock_panel(solid, across, front_to_back, up)
+        # The shelves were drawn last, so they come after the panels.
+        shelves = drawn[len(cabinet.PANELS):]
+        for number, shelf in enumerate(shelves, 1):
+            self.show_when(shelf[0], cabinet.show_name(number))
+
+    def show_when(self, solid, name):
+        """Let a yes/no parameter show or hide this solid. By hand, this
+        is the small button beside Visible in Properties."""
+        visible = solid.get_Parameter(DB.BuiltInParameter.IS_VISIBLE_PARAM)
+        self.manager.AssociateElementParameterToFamilyParameter(
+            visible, self.manager.get_Parameter(name))
 
     def draw_panel(self, floor, across, front_to_back, up):
         """Draw one panel as a solid extrusion between its six planes.
@@ -292,9 +343,9 @@ def make_family_file(app, template_path, base_cabinet, path):
                                log_errors=False):
             FamilyBuilder(family_doc, base_cabinet).build()
         # If Revit refused the changes it has undone them without an
-        # error, so check that the panels are there before saving.
-        panels = DB.FilteredElementCollector(family_doc).OfClass(DB.Extrusion)
-        if panels.GetElementCount() != len(cabinet.PANELS):
+        # error, so check that the solids are there before saving.
+        solids = DB.FilteredElementCollector(family_doc).OfClass(DB.Extrusion)
+        if solids.GetElementCount() != len(cabinet.PANELS + cabinet.SHELVES):
             raise Exception("Revit refused to build the cabinet.")
         options = DB.SaveAsOptions()
         options.OverwriteExistingFile = True
@@ -341,13 +392,16 @@ def find_family(doc, name):
 
 def load_family(doc, path, family_name):
     """Load the family file into the project, replacing a loaded family
-    of the same name, and return the loaded family."""
+    of the same name, and return the loaded family. Types made before
+    there were shelves get none, so placed cabinets stay as they are."""
+    old_types = types_without_shelf_count(doc, family_name)
     with revit.Transaction("Load " + family_name, doc=doc, log_errors=False):
         # LoadFamily hands the family back through an "out" value, which
         # IronPython fills in a clr.Reference. It is empty when the same
         # family is already loaded and unchanged.
         loaded = clr.Reference[DB.Family]()
         doc.LoadFamily(path, KeepTypeSizes(), loaded)
+        give_no_shelves(doc, old_types)
     family = loaded.Value or find_family(doc, family_name)
     if family is None:
         raise Exception("Revit did not load " + path)
@@ -359,14 +413,48 @@ def family_types(doc, family):
     return [doc.GetElement(id_) for id_ in family.GetFamilySymbolIds()]
 
 
-def is_our_cabinet(doc, family):
-    """True if the family has every parameter this tool sets. False for
-    somebody else's family that happens to have the same name."""
-    names = [parameter for _key, parameter, _start in cabinet.FIELDS]
-    names += cabinet.FIXED.keys()
+def types_without_shelf_count(doc, family_name):
+    """The ids of this family's types that have no Shelf Count, because
+    version 0.2 made the family. Ids, because Revit replaces the family
+    when a new one is loaded, but its types keep their ids."""
+    family = find_family(doc, family_name)
+    if family is None:
+        return []
+    return [symbol.Id for symbol in family_types(doc, family)
+            if symbol.LookupParameter(cabinet.SHELF_COUNT) is None]
+
+
+def give_no_shelves(doc, type_ids):
+    """Set Shelf Count to 0 for these types. Revit gives a type that had
+    no Shelf Count the one of the new family, which would put shelves in
+    cabinets that are already placed."""
+    for id_ in type_ids:
+        symbol = doc.GetElement(id_)
+        shelf_count = symbol and symbol.LookupParameter(cabinet.SHELF_COUNT)
+        if shelf_count:
+            shelf_count.Set(0)
+
+
+def has_parameters(doc, family, names):
+    """True if the family has every one of these type parameters."""
     symbols = family_types(doc, family)
     return bool(symbols) and all(symbols[0].LookupParameter(name)
                                  for name in names)
+
+
+def is_our_cabinet(doc, family):
+    """True if this tool made the family, in this version or an earlier
+    one. False for somebody else's family that happens to have the same
+    name."""
+    return has_parameters(doc, family, VERSION_02_PARAMETERS)
+
+
+def is_up_to_date(doc, family):
+    """True if the family has everything this version of the tool needs.
+    False if an earlier version made it, so it has no shelves."""
+    names = VERSION_02_PARAMETERS + NEW_PARAMETERS + [cabinet.SHELF_COUNT]
+    names += [name for name, _kind, _formula in cabinet.FORMULAS]
+    return has_parameters(doc, family, names)
 
 
 def find_type(doc, family, type_name):
@@ -377,12 +465,14 @@ def find_type(doc, family, type_name):
     return None
 
 
-def has_sizes(symbol, sizes):
-    """True if the type has exactly these sizes (to 0.01 mm)."""
-    for name, mm in sizes.items():
+def has_sizes(symbol, base_cabinet):
+    """True if the type has exactly this cabinet's sizes (to 0.01 mm) and
+    number of shelves."""
+    for name, mm in base_cabinet.sizes.items():
         if abs(symbol.LookupParameter(name).AsDouble() - feet(mm)) > feet(0.01):
             return False
-    return True
+    shelf_count = symbol.LookupParameter(cabinet.SHELF_COUNT).AsInteger()
+    return shelf_count == base_cabinet.shelf_count
 
 
 def ready_type(doc, family, base_cabinet):
@@ -400,10 +490,13 @@ def ready_type(doc, family, base_cabinet):
             # Set() can refuse without an error: it returns False.
             if not symbol.LookupParameter(name).Set(feet(mm)):
                 raise Exception("Revit refused the size for " + name)
+        if not symbol.LookupParameter(cabinet.SHELF_COUNT).Set(
+                base_cabinet.shelf_count):
+            raise Exception("Revit refused the number of shelves.")
         # A type that has never been placed must be switched on first.
         if not symbol.IsActive:
             symbol.Activate()
-    if not has_sizes(symbol, base_cabinet.sizes):
+    if not has_sizes(symbol, base_cabinet):
         raise Exception("Revit refused these sizes.")
     return symbol
 

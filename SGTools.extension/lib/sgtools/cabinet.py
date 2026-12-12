@@ -6,9 +6,12 @@ Plain Python with no Revit, so it can be checked outside Revit and moved
 to C# later. Every size here is in millimetres. millworkrevit.py turns
 them into feet, the unit Revit works in inside.
 
-The cabinet is described with two lists:
+The cabinet is described with four lists:
 - PLANES: the reference planes, each measured from another plane.
 - PANELS: the panels, each lying between six of those planes.
+- SHELVES: the shelves, described like the panels.
+- FORMULAS: the sizes Revit works out itself, so that the shelves stay
+  evenly spaced when a size changes.
 To move or add a panel, change the lists. Nothing else has to know.
 
 Where the cabinet sits, measured from the point you place it by:
@@ -18,6 +21,7 @@ Where the cabinet sits, measured from the point you place it by:
 - z runs up from the floor, which is z = 0.
 """
 
+import math
 import re
 
 from sgtools import units
@@ -36,6 +40,14 @@ TOE_SETBACK = "Toe Kick Setback"
 PANEL = "Panel Thickness"
 BACK = "Back Thickness"
 RAIL = "Rail Width"
+SHELF_SETBACK = "Shelf Setback"
+SHELF_GAP = "Shelf Side Gap"
+
+# How many shelves there are. A count, not a size in mm, so it is kept
+# apart from the sizes.
+SHELF_COUNT = "Shelf Count"
+MAX_SHELVES = 5
+START_SHELVES = '1'
 
 # The sizes the window asks for: (name of its box in the window, family
 # parameter, what the box starts with). A start text is read in the same
@@ -52,13 +64,74 @@ FIELDS = [
 # The sizes the window does not ask for, in mm. They can be changed in
 # Revit afterwards, like all the others.
 FIXED = {
-    BACK: 6.35,    # 1/4"
-    RAIL: 101.6,   # 4"
+    BACK: 6.35,             # 1/4"
+    RAIL: 101.6,            # 4"
+    SHELF_SETBACK: 25.4,    # 1", from the front edge of the sides
+    SHELF_GAP: 1.5875,      # 1/16", on each side of a shelf
 }
 
 # Revit cannot draw an edge much shorter than 0.8 mm, so no panel, and
 # no gap between two panels, may be smaller than this.
 MIN_MM = 1.0
+
+
+# ---------------------------------------------------------------- shelf formulas
+
+# Every cabinet family has MAX_SHELVES shelves drawn in it. Shelf Count
+# decides how many of them show, and formulas in the family work out
+# where they go. These are the parameters with a formula. Revit shows
+# them greyed out in Edit Type, because nobody can type in them.
+SHELVES_SHOWN = "Shelves Shown"
+SHELF_OPENING = "Shelf Opening"
+
+
+def height_name(number):
+    """The parameter for how high a shelf is above the bottom panel."""
+    return "Shelf {0} Height".format(number)
+
+
+def show_name(number):
+    """The yes/no parameter that shows or hides a shelf."""
+    return "Show Shelf {0}".format(number)
+
+
+# (parameter, what it holds, formula). A formula can only use a
+# parameter that is above it in this list, or a size.
+FORMULAS = [
+    # Shelf Count, kept between 0 and MAX_SHELVES whatever is typed.
+    (SHELVES_SHOWN, "count",
+     "if({0} > {1}, {1}, if({0} < 0, 0, {0}))".format(SHELF_COUNT, MAX_SHELVES)),
+    # The free height between two shelves: what is left of the height,
+    # shared out equally. Two shelves make three openings.
+    (SHELF_OPENING, "length",
+     "({0} - {1} - 2 * {2} - {3} * {2}) / ({3} + 1)".format(
+         HEIGHT, TOE_HEIGHT, PANEL, SHELVES_SHOWN)),
+]
+for number in range(1, MAX_SHELVES + 1):
+    # Below shelf 2 there are two openings and one shelf, and so on. A
+    # shelf that is hidden waits low in the cabinet, out of the way.
+    FORMULAS.append(
+        (height_name(number), "length",
+         "if({0} > {1}, {2} * {3} + {1} * {4}, {2} * {4})".format(
+             SHELVES_SHOWN, number - 1, number, SHELF_OPENING, PANEL)))
+    FORMULAS.append(
+        (show_name(number), "yes/no",
+         "{0} > {1}".format(SHELVES_SHOWN, number - 1)))
+
+
+def shelf_opening(sizes, shelf_count):
+    """The formula of Shelf Opening, worked out here, in mm."""
+    free = (sizes[HEIGHT] - sizes[TOE_HEIGHT] - 2 * sizes[PANEL]
+            - shelf_count * sizes[PANEL])
+    return free / (shelf_count + 1)
+
+
+def shelf_height(sizes, shelf_count, number):
+    """The formula of a shelf's Height, worked out here, in mm."""
+    if shelf_count > number - 1:
+        return (number * shelf_opening(sizes, shelf_count)
+                + (number - 1) * sizes[PANEL])
+    return number * sizes[PANEL]
 
 
 # ---------------------------------------------------------------- planes
@@ -86,7 +159,16 @@ PLANES = [
     ("Box Bottom",           "z", FLOOR,              +1, TOE_HEIGHT),
     ("Bottom Panel Top",     "z", "Box Bottom",       +1, PANEL),
     ("Rail Underside",       "z", TOP,                -1, PANEL),
+    ("Shelf Left",           "x", "Left Side Inner",  +1, SHELF_GAP),
+    ("Shelf Right",          "x", "Right Side Inner", -1, SHELF_GAP),
+    ("Shelf Front",          "y", FRONT,              +1, SHELF_SETBACK),
 ]
+# And two for every shelf: "Shelf 1 Bottom" and "Shelf 1 Top".
+for number in range(1, MAX_SHELVES + 1):
+    bottom = "Shelf {0} Bottom".format(number)
+    top = "Shelf {0} Top".format(number)
+    PLANES.append((bottom, "z", "Bottom Panel Top", +1, height_name(number)))
+    PLANES.append((top, "z", bottom, +1, PANEL))
 
 
 # ---------------------------------------------------------------- panels
@@ -128,10 +210,24 @@ PANELS = [
      ("Toe Kick Front Inner", "Toe Kick Back Inner"), (FLOOR, "Box Bottom")),
 ]
 
+# The shelves, all of them, in the same form as the panels. Shelf 1 is
+# the lowest.
+SHELVES = []
+for number in range(1, MAX_SHELVES + 1):
+    SHELVES.append(
+        ("Shelf {0}".format(number),
+         ("Shelf Left", "Shelf Right"),
+         ("Shelf Front", "Back Panel Front"),
+         ("Shelf {0} Bottom".format(number), "Shelf {0} Top".format(number))))
 
-def plane_positions(sizes):
+
+def plane_positions(sizes, shelf_count):
     """Where every plane is, in mm: {plane name: x, y or z}.
     'sizes' is {family parameter: mm}."""
+    # The heights of the shelves are not typed sizes, so add them first.
+    sizes = dict(sizes)
+    for number in range(1, MAX_SHELVES + 1):
+        sizes[height_name(number)] = shelf_height(sizes, shelf_count, number)
     positions = {
         LEFT: -sizes[WIDTH] / 2.0,
         RIGHT: sizes[WIDTH] / 2.0,
@@ -179,6 +275,16 @@ def read_size(text):
     return None
 
 
+def read_count(text):
+    """A typed number of shelves, or None if it is not a whole number
+    from 0 to MAX_SHELVES: "2" -> 2, "2.5" -> None, "6" -> None."""
+    text = text.strip()
+    for count in range(MAX_SHELVES + 1):
+        if text == str(count):
+            return count
+    return None
+
+
 def mm_text(mm, decimals=1):
     """A size as text, without zeros at the end: 600.0 -> "600",
     609.6 -> "609.6". With decimals=2, 19.05 -> "19.05"."""
@@ -192,22 +298,26 @@ def mm_text(mm, decimals=1):
 
 class BaseCabinet(object):
     """A base cabinet whose sizes have been checked.
-    'sizes' is {family parameter: mm}."""
+    'sizes' is {family parameter: mm}, and 'shelf_count' a whole number."""
 
-    def __init__(self, sizes):
+    def __init__(self, sizes, shelf_count):
         self.sizes = sizes
+        self.shelf_count = shelf_count
 
     def type_name(self):
-        """The name of its type in Revit, such as "W600 H870 D560"."""
-        return "W{0} H{1} D{2}".format(mm_text(self.sizes[WIDTH]),
-                                       mm_text(self.sizes[HEIGHT]),
-                                       mm_text(self.sizes[DEPTH]))
+        """The name of its type in Revit, such as "W600 H870 D560 S1".
+        S is the number of shelves."""
+        return "W{0} H{1} D{2} S{3}".format(mm_text(self.sizes[WIDTH]),
+                                            mm_text(self.sizes[HEIGHT]),
+                                            mm_text(self.sizes[DEPTH]),
+                                            self.shelf_count)
 
 
 def check(texts):
     """Check what was typed in the window.
 
-    'texts' is {box name: text} for every box in FIELDS.
+    'texts' is {box name: text} for every box in FIELDS, and for the
+    box "shelf_count".
     Returns (cabinet, None) when every size is fine, or
     (None, (box name, message)) for the first size that is not."""
     sizes = dict(FIXED)
@@ -225,7 +335,8 @@ def check(texts):
     # (box to point at, its parameter, what has to fit, what that is).
     two_panels = 2 * sizes[PANEL]
     fits = [
-        ("width", WIDTH, two_panels, "the two sides"),
+        ("width", WIDTH, two_panels + 2 * sizes[SHELF_GAP],
+         "the two sides and a shelf between them"),
         ("height", HEIGHT, sizes[TOE_HEIGHT] + two_panels,
          "the toe kick, the bottom and the top rail"),
         ("depth", DEPTH, 2 * sizes[RAIL] + sizes[BACK],
@@ -234,8 +345,24 @@ def check(texts):
          "the toe kick setback and two toe kick boards"),
     ]
     for key, parameter, needed, what in fits:
-        if sizes[parameter] < needed + MIN_MM:
+        least = needed + MIN_MM
+        if sizes[parameter] < least:
+            # Round up to 0.01 mm, so the size in the message is accepted
+            # when it is typed. (The tiny 0.0001 keeps 39.1 at 39.1.)
+            least = math.ceil(least * 100 - 0.0001) / 100
             return None, (key, "{0} must be at least {1} mm, to fit {2}."
-                               .format(parameter,
-                                       mm_text(needed + MIN_MM, 2), what))
-    return BaseCabinet(sizes), None
+                               .format(parameter, mm_text(least, 2), what))
+
+    shelf_count = read_count(texts.get("shelf_count", ""))
+    if shelf_count is None:
+        return None, ("shelf_count", "{0} must be a whole number from 0 to {1}."
+                                     .format(SHELF_COUNT, MAX_SHELVES))
+    if shelf_opening(sizes, shelf_count) < MIN_MM:
+        # Find the highest number that does fit, to say it. 0 always
+        # does, because the height was checked above.
+        most = shelf_count
+        while shelf_opening(sizes, most) < MIN_MM:
+            most = most - 1
+        return None, ("shelf_count", "{0} can be at most {1} at this height."
+                                     .format(SHELF_COUNT, most))
+    return BaseCabinet(sizes, shelf_count), None

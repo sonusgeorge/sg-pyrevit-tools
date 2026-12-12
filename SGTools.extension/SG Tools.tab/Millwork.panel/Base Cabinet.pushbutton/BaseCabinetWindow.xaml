@@ -34,8 +34,9 @@
                 <TextBlock Text="Type sizes as 600 for mm, or 24&quot; for inches:"/>
 
                 <!-- One row per size: its name, the box to type in, and the
-                     size the tool understood, in mm. script.py fills the
-                     boxes and writes the sizes beside them. -->
+                     size the tool understood, in mm. The last row is the
+                     number of shelves. script.py fills the boxes and
+                     writes the texts beside them. -->
                 <Grid Margin="0,8,0,0">
                     <Grid.Resources>
                         <!-- Styles used only here -->
@@ -55,6 +56,7 @@
                         <ColumnDefinition Width="84"/>
                     </Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
@@ -92,6 +94,13 @@
                     <TextBox Grid.Row="5" Grid.Column="1" x:Name="panel_thickness_tb"
                              Style="{StaticResource SG.TextBox}" Margin="0,4" TextAlignment="Right" TextChanged="field_changed"/>
                     <TextBlock Grid.Row="5" Grid.Column="2" x:Name="panel_thickness_mm" Style="{StaticResource Understood}"/>
+
+                    <!-- A count, not a size, so it has its own TextChanged.
+                         script.py writes "0 to 5" beside it. -->
+                    <TextBlock Grid.Row="6" Text="Shelf count" Style="{StaticResource FieldName}"/>
+                    <TextBox Grid.Row="6" Grid.Column="1" x:Name="shelf_count_tb"
+                             Style="{StaticResource SG.TextBox}" Margin="0,4" TextAlignment="Right" TextChanged="count_changed"/>
+                    <TextBlock Grid.Row="6" Grid.Column="2" x:Name="shelf_count_hint" Style="{StaticResource Understood}"/>
                 </Grid>
 
                 <!-- A short note on the setback, in grey -->

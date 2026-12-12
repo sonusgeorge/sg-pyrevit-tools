@@ -3,23 +3,25 @@ __doc__ = """Make a base cabinet from separate panels and place it.
 ____________________________________________________________________
 What it does:
 Makes a Casework family called "Base Cabinet" from ten panels: the
-sides, bottom, top rails, back and toe kick. Each size you ask for
-becomes a type of that family, such as "W600 H870 D560". You can
-change the sizes later in Edit Type, and the panels follow.
+sides, bottom, top rails, back and toe kick, with 0 to 5 shelves.
+Each size you ask for becomes a type of that family, such as
+"W600 H870 D560 S1" (S is the number of shelves). You can change
+the sizes and Shelf Count later in Edit Type.
 ____________________________________________________________________
 How to use:
 1. Open a floor plan and click this button.
-2. Type the sizes and click Create.
+2. Type the sizes and the shelf count, and click Create.
 3. The first time, pick the folder to save the family in.
 4. Click to place the cabinet. Press Esc when done.
 ____________________________________________________________________
 Good to know:
 - 600 is read as mm. 24" or 3/4 is read as inches.
 - The cabinet is placed by the middle of its back edge.
+- The shelves are evenly spaced.
 - Changing a type changes every cabinet of that type.
 - Shift+click to make the family file again, in a folder you pick.
 ____________________________________________________________________
-Version 0.2 (December 2026). Tested in Revit 2024 and 2027."""
+Version 0.3 (December 2026). Tested in Revit 2024 and 2027."""
 __title__ = "Base\nCabinet"
 __author__ = "Sonu George"
 
@@ -49,7 +51,7 @@ SHIFT_CLICK = EXEC_PARAMS.config_mode  # True when the button was Shift+clicked
 # ---------------------------------------------------------------- the window
 
 class BaseCabinetWindow(forms.WPFWindow):
-    """Asks for the cabinet's sizes. After it closes, 'result' is a
+    """Asks for the cabinet's sizes and shelves. After it closes, 'result' is a
     cabinet.BaseCabinet, or None if it was cancelled."""
 
     def __init__(self):
@@ -65,6 +67,10 @@ class BaseCabinetWindow(forms.WPFWindow):
         for key, _parameter, start in cabinet.FIELDS:
             self.boxes[key] = getattr(self, key + "_tb")
             self.boxes[key].Text = start
+        # The number of shelves is not a size, so it is not in FIELDS.
+        self.boxes["shelf_count"] = self.shelf_count_tb
+        self.shelf_count_tb.Text = cabinet.START_SHELVES
+        self.shelf_count_hint.Text = "0 to {0}".format(cabinet.MAX_SHELVES)
 
     def window_loaded(self, sender, args):
         # Start in the width, selected, so typing replaces it.
@@ -72,7 +78,8 @@ class BaseCabinetWindow(forms.WPFWindow):
         self.width_tb.SelectAll()
 
     def field_changed(self, sender, args):
-        """Runs when the text in a box changes. 'sender' is that box."""
+        """Runs when the text in a size box changes. 'sender' is that
+        box."""
         # Write the size beside the box, in the text with the same name
         # but ending in _mm: width_tb -> width_mm.
         mm = cabinet.read_size(sender.Text)
@@ -82,6 +89,10 @@ class BaseCabinetWindow(forms.WPFWindow):
         else:
             beside.Text = "= {0} mm".format(cabinet.mm_text(mm, 2))
         # Hide the problem notice until Create is pressed again.
+        self.notice.Visibility = Visibility.Collapsed
+
+    def count_changed(self, sender, args):
+        """Runs when the number of shelves changes."""
         self.notice.Visibility = Visibility.Collapsed
 
     def create_clicked(self, sender, args):
@@ -198,7 +209,7 @@ if doc.IsFamilyDocument:
                         "placed there.",
                 exitscript=True)
 
-# 2. Ask for the sizes. The window checks them before it closes.
+# 2. Ask for the sizes and shelves. The window checks them before it closes.
 #    Cancel, Esc or the x stops the tool.
 window = BaseCabinetWindow()
 window.show_dialog()
@@ -207,27 +218,37 @@ if base_cabinet is None:
     script.exit()
 type_name = base_cabinet.type_name()
 
-# 3. The family. If the project has it already, it is used as it is.
-#    Otherwise, or on Shift+click, it is made and loaded.
+# 3. The family. If the project has it already, with everything this
+#    version needs, it is used as it is. Otherwise, or on Shift+click, it
+#    is made and loaded. Ask before replacing one that is in the project.
 family = millworkrevit.find_family(doc, cabinet.FAMILY_NAME)
 is_ours = family is not None and millworkrevit.is_our_cabinet(doc, family)
-if family is not None and not is_ours:
+is_ready = is_ours and millworkrevit.is_up_to_date(doc, family)
+if is_ours and not is_ready:
+    ask("Update the family \"{}\" in this project?".format(cabinet.FAMILY_NAME),
+        "An earlier version of this tool made it, without shelves.\nYes makes "
+        "the family again and loads it. Cabinets that are already placed keep "
+        "their sizes and get no shelves, but anything changed by hand in the "
+        "family is lost.\nNo stops the tool.")
+elif family is not None and not is_ours:
     ask("Replace the family \"{}\" in this project?".format(cabinet.FAMILY_NAME),
         "This project has a family of that name that this tool did not make. "
         "Yes replaces it, and cabinets placed with it change.\nNo stops the "
         "tool, so you can rename that family first.")
 folder = None  # stays None when no file was made
-if not is_ours or SHIFT_CLICK:
+if not is_ready or SHIFT_CLICK:
     family, folder = make_family(base_cabinet)
 
-# 4. The type for this size. If there is one of that name with other
-#    sizes, ask first, because placed cabinets of that type change too.
+# 4. The type for this size and number of shelves. If there is one of
+#    that name with other sizes, ask first, because placed cabinets of
+#    that type change too.
 symbol = millworkrevit.find_type(doc, family, type_name)
-if symbol is not None and not millworkrevit.has_sizes(symbol, base_cabinet.sizes):
+if symbol is not None and not millworkrevit.has_sizes(symbol, base_cabinet):
     ask("Change the type \"{}\"?".format(type_name),
         "This project has that type with other sizes, for example another "
-        "panel thickness or toe kick.\nYes gives it the sizes you typed, and "
-        "every cabinet of that type changes.\nNo stops the tool.")
+        "panel thickness, toe kick or number of shelves.\nYes gives it the "
+        "sizes you typed, and every cabinet of that type changes.\nNo stops "
+        "the tool.")
 try:
     symbol = millworkrevit.ready_type(doc, family, base_cabinet)
 except Exception as error:
