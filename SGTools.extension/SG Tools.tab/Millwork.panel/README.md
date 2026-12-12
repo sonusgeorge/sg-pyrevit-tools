@@ -4,7 +4,7 @@
 
 The start of a set of tools for custom millwork families. It has one button, **Base Cabinet**, which makes a base cabinet from separate panels, with 0 to 5 shelves. The sizes and the number of shelves can be changed later in Revit, and the panels follow.
 
-**Status:** version 0.5 (the save folder), tested in Revit 2024 and partly in 2027. Version 0.4 was tested in Revit 2027, and version 0.3 in Revit 2024 and 2027. Written to be compatible with 2024 to 2027.
+**Status:** version 0.5 (the save folder), tested in Revit 2024 and 2027. Written to be compatible with 2024 to 2027.
 
 **Planned next:** doors, then a cut list.
 
@@ -141,7 +141,7 @@ Use a metric test project, and an imperial one for steps 15 to 17. After getting
 20. Leave the family file open in Revit and run the button in a new project. It should say that the file is open.
 21. Click Change in the window and pick another folder. The window should show it, also the next time.
 
-With version 0.5, steps 18 to 20 were done in Revit 2024 (in step 19 only Use it), and step 21 in Revit 2027. Not done yet: making the family file in Revit 2027, and the Create part of step 11 (Shift+click).
+With version 0.5, steps 18 to 20 were done in Revit 2024 (in step 19 only Use it). In Revit 2027, making the family file and steps 11 and 21 were done. The other steps were last done with earlier versions.
 
 ## If it fails
 
