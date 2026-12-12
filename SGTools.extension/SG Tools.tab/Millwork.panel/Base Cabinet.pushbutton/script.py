@@ -3,15 +3,16 @@ __doc__ = """Make a base cabinet from separate panels and place it.
 ____________________________________________________________________
 What it does:
 Makes a Casework family called "Base Cabinet" from ten panels: the
-sides, bottom, top rails, back and toe kick, with 0 to 5 shelves.
-Each size you ask for becomes a type of that family, such as
-"W600 H870 D560 S1" (S is the number of shelves), with inches in
-an imperial project. You can change the sizes and Shelf Count
-later in Edit Type.
+sides, bottom, top rails, back and toe kick, with 0 to 5 shelves
+and 0 to 2 doors. Each size you ask for becomes a type of that
+family, such as "W600 H870 D560 S1 DR2" (1 shelf, 2 doors), with
+inches in an imperial project. You can change the sizes, Shelf
+Count and Door Count later in Edit Type.
 ____________________________________________________________________
 How to use:
 1. Open a floor plan and click this button.
-2. Type the sizes and the shelf count, and click Create.
+2. Type the sizes and how many shelves and doors, and click
+   Create.
 3. The first time, pick the folder to save the family in. The
    Change button in the window picks another one.
 4. Click to place the cabinet. Press Esc when done.
@@ -21,13 +22,16 @@ Good to know:
   inches in an imperial one. 600 mm, 24" and 3/4 work in both.
 - The cabinet is placed by the middle of its back edge.
 - The shelves are evenly spaced.
+- The doors stand in front of the box. Depth is the size without
+  them.
 - Changing a type changes every cabinet of that type.
 - The family file is made once for each Revit version, then used
   again in other projects. If you changed it by hand, the tool asks
   before it uses or replaces it.
 - Shift+click to make the family file again.
 ____________________________________________________________________
-Version 0.5 (December 2026). Tested in Revit 2024 and 2027."""
+Version 0.6 (December 2026). Tested in Revit 2024. Version 0.5,
+without doors, was also tested in 2027."""
 __title__ = "Base\nCabinet"
 __author__ = "Sonu George"
 
@@ -99,8 +103,8 @@ def pick_folder(owner=None):
 # ---------------------------------------------------------------- the window
 
 class BaseCabinetWindow(forms.WPFWindow):
-    """Asks for the cabinet's sizes and shelves. After it closes, 'result' is a
-    cabinet.BaseCabinet, or None if it was cancelled.
+    """Asks for the cabinet's sizes, shelves and doors. After it closes,
+    'result' is a cabinet.BaseCabinet, or None if it was cancelled.
     'imperial' is True if a plain number means inches, False for mm."""
 
     def __init__(self, imperial):
@@ -130,10 +134,14 @@ class BaseCabinetWindow(forms.WPFWindow):
                 self.boxes[key].Text = imperial_start
             else:
                 self.boxes[key].Text = metric_start
-        # The number of shelves is not a size, so it is not in FIELDS.
-        self.boxes["shelf_count"] = self.shelf_count_tb
-        self.shelf_count_tb.Text = cabinet.START_SHELVES
-        self.shelf_count_hint.Text = "0 to {0}".format(cabinet.MAX_SHELVES)
+        # The numbers of shelves and doors are not sizes, so they are not
+        # in FIELDS. Beside their boxes it says what they can be.
+        for key, start, most in [
+                ("shelf_count", cabinet.START_SHELVES, cabinet.MAX_SHELVES),
+                ("door_count", cabinet.START_DOORS, cabinet.MAX_DOORS)]:
+            self.boxes[key] = getattr(self, key + "_tb")
+            self.boxes[key].Text = start
+            getattr(self, key + "_hint").Text = "0 to {0}".format(most)
         self.show_folder()
 
     def show_folder(self):
@@ -173,7 +181,7 @@ class BaseCabinetWindow(forms.WPFWindow):
         self.notice.Visibility = Visibility.Collapsed
 
     def count_changed(self, sender, args):
-        """Runs when the number of shelves changes."""
+        """Runs when the number of shelves or doors changes."""
         self.notice.Visibility = Visibility.Collapsed
 
     def create_clicked(self, sender, args):
@@ -321,7 +329,7 @@ if doc.IsFamilyDocument:
                         "placed there.",
                 exitscript=True)
 
-# 2. Ask for the sizes and shelves, in the project's unit: inches in an
+# 2. Ask for the sizes, shelves and doors, in the project's unit: inches in an
 #    imperial project, mm in a metric one. The window checks them before
 #    it closes. Cancel, Esc or the x stops the tool.
 imperial = doc.DisplayUnitSystem == DB.DisplayUnit.IMPERIAL
@@ -344,10 +352,10 @@ is_ours = family is not None and millworkrevit.is_our_cabinet(doc, family)
 is_ready = is_ours and millworkrevit.is_up_to_date(doc, family)
 if is_ours and not is_ready:
     ask("Update the family \"{}\" in this project?".format(cabinet.FAMILY_NAME),
-        "An earlier version of this tool made it, without shelves.\nYes loads "
-        "the new one. Cabinets that are already placed keep "
-        "their sizes and get no shelves, but anything changed by hand in the "
-        "family is lost.\nNo stops the tool.")
+        "An earlier version of this tool made it, without doors.\nYes loads "
+        "the new one. Cabinets that are already placed stay as they are and "
+        "get no doors, but anything changed by hand in the family is lost.\n"
+        "No stops the tool.")
 elif family is not None and not is_ours:
     ask("Replace the family \"{}\" in this project?".format(cabinet.FAMILY_NAME),
         "This project has a family of that name that this tool did not make. "
@@ -357,8 +365,8 @@ news = None  # stays None when nothing was loaded
 if not is_ready or SHIFT_CLICK:
     family, news = get_family(base_cabinet)
 
-# 4. The type for this size and number of shelves. If there is one of
-#    that name with other sizes, ask first, because placed cabinets of
+# 4. The type for this size, with these shelves and doors. If there is one
+#    of that name with other sizes, ask first, because placed cabinets of
 #    that type change too. A type that has only just come in with the
 #    family file has no placed cabinets, so don't ask for that one. The
 #    other types that came with the file are removed again.
@@ -367,7 +375,7 @@ if (symbol is not None and symbol.Id in old_ids
         and not millworkrevit.has_sizes(symbol, base_cabinet)):
     ask("Change the type \"{}\"?".format(type_name),
         "This project has that type with other sizes, for example another "
-        "panel thickness, toe kick or number of shelves.\nYes gives it the "
+        "panel thickness, toe kick or number of doors.\nYes gives it the "
         "sizes you typed, and every cabinet of that type changes.\nNo stops "
         "the tool.")
 try:

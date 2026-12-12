@@ -2,15 +2,15 @@
 
 **Ribbon:** SG Tools tab, Millwork panel
 
-The start of a set of tools for custom millwork families. It has one button, **Base Cabinet**, which makes a base cabinet from separate panels, with 0 to 5 shelves. The sizes and the number of shelves can be changed later in Revit, and the panels follow.
+The start of a set of tools for custom millwork families. It has one button, **Base Cabinet**, which makes a base cabinet from separate panels, with 0 to 5 shelves and 0 to 2 doors. The sizes and the numbers of shelves and doors can be changed later in Revit, and the panels follow.
 
-**Status:** version 0.5 (the save folder), tested in Revit 2024 and 2027. Written to be compatible with 2024 to 2027.
+**Status:** version 0.6 (doors), tested in Revit 2024. Version 0.5, without doors, was also tested in Revit 2027. Written to be compatible with 2024 to 2027.
 
-**Planned next:** doors, then a cut list.
+**Planned next:** a cut list.
 
 ## What the Base Cabinet button does
 
-1. A window asks for six sizes and the number of shelves, 0 to 5. It starts with these:
+1. A window asks for six sizes, the number of shelves, 0 to 5, and the number of doors, 0 to 2. It starts with these:
 
    | | Metric project | Imperial project |
    | --- | --- | --- |
@@ -21,16 +21,17 @@ The start of a set of tools for custom millwork families. It has one button, **B
    | Toe kick setback | 50 mm | 3" |
    | Panel thickness | 20 mm | 3/4" |
    | Shelf count | 1 | 1 |
+   | Door count | 1 | 1 |
 
    A plain number is in the project's unit: mm in a metric project, inches in an imperial one. The line at the top of the window says which. `600 mm`, `24"`, `2'` and `3/4` mean the same in every project. The size it understood is shown beside each box.
-2. When you click **Create**, the sizes are checked. If one is wrong, or the panels or shelves would not fit, a red message says which and why, and the window stays open. No size can be larger than 3000 mm (118"), which catches 600 typed in an imperial project.
+2. When you click **Create**, the sizes are checked. If one is wrong, or the panels, shelves or doors would not fit, a red message says which and why, and the window stays open. No size can be larger than 3000 mm (118"), which catches 600 typed in an imperial project.
 3. If the project has no **Base Cabinet** family yet, it is loaded from the saved family file. If there is no such file yet, it is made from Revit's **Metric Casework** template first. See "The saved family file" below.
-4. Your size becomes a type of that family, such as `W600 H870 D560 S1`. S is the number of shelves. In an imperial project it is `W24" H34 1/2" D24" S1`.
+4. Your size becomes a type of that family, such as `W600 H870 D560 S1 DR1`. S is the number of shelves and DR the number of doors. Without doors there is no DR. In an imperial project it is `W24" H34 1/2" D24" S1 DR1`.
 5. You click in the plan to place cabinets, as many as you like, and press Esc to finish.
 
 It asks before it replaces the saved family file, replaces a "Base Cabinet" family that it did not make, or changes a type that has other sizes.
 
-If the project has a family made by version 0.2, before there were shelves, it offers to update it. Cabinets that are already placed keep their sizes and get no shelves.
+If the project has a family made by an earlier version (0.2 to 0.5), it offers to update it. Cabinets that are already placed stay as they are and get no doors. You can give them doors afterwards with Door Count in Edit Type.
 
 **Shift+click** makes the family file again, for example after the file was edited badly. The window says so in teal, and after Create the tool asks before it replaces the file.
 
@@ -50,7 +51,7 @@ save folder
 
 The file is made once and then used in every project. Only the size you asked for is added to the project, not the other types that are saved in the file.
 
-You can change the file by hand, for example to add materials or handles. The tool remembers when it last saved the file. If the file was saved again since then, it asks whether to use it, make a new one, or stop. Before it uses a file, it checks that the file has every type parameter the tool needs. It does not check the panels or the formulas. When a file is replaced, Revit keeps the old one beside it, with a number in its name, such as `Base Cabinet.0001.rfa`.
+You can change the file by hand, for example to add materials or handles. The tool remembers when it last saved the file. If the file was saved again since then, it asks whether to use it, make a new one, or stop. Before it uses a file, it checks that the file has every type parameter the tool needs. It does not check the panels or the formulas. A file made by an earlier version has no doors, so the tool offers to make a new one. Changes made by hand to the old file are not copied to the new one. When a file is replaced, Revit keeps the old one beside it, with a number in its name, such as `Base Cabinet.0001.rfa`.
 
 A project that has the family already keeps using its own copy, not the file.
 
@@ -65,10 +66,12 @@ With the starting sizes of a metric project, in mm:
 | Top rail | 2 | 560 x 101.6 x 20 | flat, between the sides, at the front and the back |
 | Back | 1 | 770 x 600 x 6.35 | behind the sides, covering them |
 | Toe kick front and back | 2 | 600 x 100 x 20 | full width. The front one is set back |
+| Door, when there is one | 1 | 767 x 597 x 20 | in front of the box |
+| Door, when there are two | 2 | 767 x 297 x 20 | in front of the box, 3 mm apart |
 | Shelf | 0 to 5 | 556.825 x 528.25 x 20 | between the sides, against the back |
 | Toe kick end | 2 | 470 x 100 x 20 | between the toe kick front and back |
 
-Seen from the side:
+Seen from the side, without the doors:
 
 ```
    back                                     front
@@ -88,16 +91,17 @@ Seen from the side:
 
 `o` is the point you place it by: the middle of the back edge, at floor level.
 
-- Depth includes the back panel. Doors, when they come, will stand in front of it.
+- Depth includes the back panel, but not the doors. They stand in front of it and are as thick as the other panels, so a cabinet of 560 deep with 20 mm doors is 580 deep in all.
+- The doors cover the front from the top of the toe kick to the top of the cabinet. Door Gap is the gap between two doors. Half of it is left free at each outer edge, so two cabinets side by side also have one whole gap between their doors.
 - The panels meet in plain butt joints. There are no grooves, edge banding or hardware.
 - The shelves are evenly spaced between the bottom and the top rails. They stop 1" behind the front edge of the sides, and are 1/16" short of each side so that they can slide in.
-- The back (1/4"), the width of the top rails (4"), the shelf setback (1") and the shelf side gap (1/16") are not in the window. They are the same in every project. Change them in Edit Type.
+- The back (1/4"), the width of the top rails (4"), the shelf setback (1") and the shelf side gap (1/16") are not in the window. They are the same in every project. The door gap is not in the window either: it is 3 mm in a metric project and 1/8" in an imperial one. Change them in Edit Type.
 
 ## Changing a size later
 
-Select a cabinet and click **Edit Type**. Width, Height, Depth, Panel Thickness, Back Thickness, Rail Width, Toe Kick Height, Toe Kick Setback, Shelf Count, Shelf Setback and Shelf Side Gap are all type parameters, so a change applies to every cabinet of that type. To change only one cabinet, duplicate the type first.
+Select a cabinet and click **Edit Type**. Width, Height, Depth, Panel Thickness, Back Thickness, Rail Width, Toe Kick Height, Toe Kick Setback, Shelf Count, Shelf Setback, Shelf Side Gap, Door Count and Door Gap are all type parameters, so a change applies to every cabinet of that type. To change only one cabinet, duplicate the type first.
 
-All five shelves are always in the family. Shelf Count decides how many show, and formulas space them. Those worked-out values are greyed out under Constraints.
+All five shelves and both doors are always in the family. Shelf Count and Door Count decide how many show, and formulas work out where they go. Those worked-out values are greyed out under Constraints.
 
 The type keeps its name when you change its sizes there, so rename it to match. Revit does not run this tool's checks in Edit Type: a size that can't work gives Revit's own error.
 
@@ -105,7 +109,7 @@ The type keeps its name when you change its sizes there, so rename it to match. 
 
 | File | What it does |
 | --- | --- |
-| `lib/sgtools/cabinet.py` | The maths, in plain Python without Revit. It reads and checks the sizes. Four lists describe the cabinet: `PLANES`, where each reference plane is measured from another plane, `PANELS` and `SHELVES`, where each one lies between six planes, and `FORMULAS`, which space the shelves. |
+| `lib/sgtools/cabinet.py` | The maths, in plain Python without Revit. It reads and checks the sizes. Five lists describe the cabinet: `PLANES`, where each reference plane is measured from another plane, `PANELS`, `SHELVES` and `DOORS`, where each one lies between six planes, and `FORMULAS`, which space the shelves and size the doors. |
 | `lib/sgtools/millworkrevit.py` | The Revit side. It turns the lists into parameters, formulas, reference planes, labelled dimensions and solids, and locks every face to its plane. It also saves, checks and loads the family file, and makes a type for each size. |
 | `Base Cabinet.pushbutton/BaseCabinetWindow.xaml` | The layout of the window. |
 | `Base Cabinet.pushbutton/script.py` | The button. It shows the window, asks the questions, and calls the other files in order. |
@@ -119,20 +123,20 @@ pyRevit remembers these settings for the button: `family_folder`, `family_date_2
 Use a metric test project, and an imperial one for steps 15 to 17. After getting a new version, click **pyRevit > Reload** first.
 
 1. Run the button in a floor plan, click Create with the starting sizes, pick a folder, and place two cabinets. The click point should be the middle of the back edge.
-2. In a 3D view, count ten panels and one shelf. The box is open at the front and the top, and stands on the toe kick.
-3. In Edit Type, change Shelf Count to 3, Width to 900 and Panel Thickness to 30. The panels should follow, and the three shelves should have equal gaps.
-4. Run the button again with the starting sizes and click Create. It should ask before changing the type. Yes puts the sizes and the one shelf back. No stops the tool.
-5. Run it with Shelf count `0`, and again with Width `36"` and Shelf count `5`. Each should add a type, with no question about the folder.
+2. In a 3D view, the front should be covered by one door, down to the toe kick. Behind it are ten panels and one shelf. The box is open at the top, between the rails.
+3. In Edit Type, change Shelf Count to 3, Door Count to 2, Width to 900 and Panel Thickness to 30. The panels should follow, the three shelves should have equal gaps, and there should be two equal doors with a small gap between them.
+4. Run the button again with the starting sizes and click Create. It should ask before changing the type. Yes puts the sizes, the one shelf and the one door back. No stops the tool.
+5. Run it with Shelf count `0` and Door count `0`, and again with Width `36"`, Shelf count `5` and Door count `2`. Each should add a type, with no question about the folder.
 6. Type `24` in Width and click Create. A red message should say that the width must be at least 44.18 mm. Typing should hide it.
-7. Type `6` in Shelf count and click Create. A red message should say it must be a whole number from 0 to 5.
-8. In a project that has a family from version 0.2, run the button. It should offer to update it. After Yes, the cabinets already placed should look the same.
+7. Type `6` in Shelf count and click Create. A red message should say it must be a whole number from 0 to 5. The same with `3` in Door count: from 0 to 2.
+8. In a project that has a family from an earlier version, run the button. It should offer to update it. After Yes, the cabinets already placed should look the same, without doors.
 9. Type `abc` in a size box. The size beside it should turn into `?`.
 10. Open the window and leave it with Cancel, with Esc and with the x. Nothing should change.
 11. Shift+click the button. The window should show a teal line about Shift+click. Click Create. It should ask before making the file again. Cabinets that are already placed should keep their sizes.
 12. Run it on a sheet. It should say that the cabinet can't be placed in this view.
 13. Run it with a family open in the family editor. It should say "Open a project first, then run this tool."
 14. Click Edit Family on a cabinet. The planes should have names and labelled dimensions. Close it without saving.
-15. In an imperial project, run the button. The line at the top should say "Imperial project", and the boxes should start at 24 x 34 1/2 x 24. Click Create. The type should be called `W24" H34 1/2" D24" S1`.
+15. In an imperial project, run the button. The line at the top should say "Imperial project", and the boxes should start at 24 x 34 1/2 x 24. Click Create. The type should be called `W24" H34 1/2" D24" S1 DR1`.
 16. There, type `600` in Width and click Create. A red message should say that the width can be at most 118".
 17. There, type `600 mm` in Width. The text beside it should say 23.622".
 
@@ -141,7 +145,9 @@ Use a metric test project, and an imperial one for steps 15 to 17. After getting
 20. Leave the family file open in Revit and run the button in a new project. It should say that the file is open.
 21. Click Change in the window and pick another folder. The window should show it, also the next time.
 
-With version 0.5, steps 18 to 20 were done in Revit 2024 (in step 19 only Use it). In Revit 2027, making the family file and steps 11 and 21 were done. The other steps were last done with earlier versions.
+22. Use a save folder that has a family file from version 0.5, and run the button in a new project. It should say that an earlier version made the file, without doors, and offer to make a new one.
+
+With version 0.6, these were done in Revit 2024: updating a project from an earlier version (step 8), which also made the family file, and placing cabinets with 0, 1 and 2 doors. With version 0.5, steps 18 to 20 were done in Revit 2024 (in step 19 only Use it). In Revit 2027, making the family file and steps 11 and 21 were done. The other steps were last done with earlier versions.
 
 ## If it fails
 

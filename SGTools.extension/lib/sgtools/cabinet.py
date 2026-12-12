@@ -10,18 +10,18 @@ Only the texts people read and type follow the project: inches in an
 imperial project, mm in a metric one. The functions that read or write
 such a text are told which with 'imperial' (True or False).
 
-The cabinet is described with four lists:
+The cabinet is described with five lists:
 - PLANES: the reference planes, each measured from another plane.
 - PANELS: the panels, each lying between six of those planes.
-- SHELVES: the shelves, described like the panels.
+- SHELVES and DOORS: the shelves and the doors, described like the panels.
 - FORMULAS: the sizes Revit works out itself, so that the shelves stay
-  evenly spaced when a size changes.
+  evenly spaced, and the doors fill the front, when a size changes.
 To move or add a panel, change the lists. Nothing else has to know.
 
 Where the cabinet sits, measured from the point you place it by:
 - x runs across the width. The middle of the cabinet is x = 0.
 - y runs from front to back. The back of the cabinet is y = 0, and the
-  front is at a negative y.
+  front is at a negative y. The doors stand in front of that.
 - z runs up from the floor, which is z = 0.
 """
 
@@ -46,12 +46,16 @@ BACK = "Back Thickness"
 RAIL = "Rail Width"
 SHELF_SETBACK = "Shelf Setback"
 SHELF_GAP = "Shelf Side Gap"
+DOOR_GAP = "Door Gap"
 
-# How many shelves there are. A count, not a size in mm, so it is kept
-# apart from the sizes.
+# How many shelves and doors there are. These are counts, not sizes in
+# mm, so they are kept apart from the sizes.
 SHELF_COUNT = "Shelf Count"
 MAX_SHELVES = 5
 START_SHELVES = '1'
+DOOR_COUNT = "Door Count"
+MAX_DOORS = 2
+START_DOORS = '1'
 
 # The sizes the window asks for: (name of its box in the window, family
 # parameter, what the box starts with in a metric project, and in an
@@ -74,6 +78,10 @@ FIXED = {
     SHELF_GAP: 1.5875,      # 1/16", on each side of a shelf
 }
 
+# The gap between two doors, in mm. This one depends on the project.
+METRIC_DOOR_GAP = 3.0
+IMPERIAL_DOOR_GAP = 3.175   # 1/8"
+
 # Revit cannot draw an edge much shorter than 0.8 mm, so no panel, and
 # no gap between two panels, may be smaller than this.
 MIN_MM = 1.0
@@ -87,14 +95,18 @@ MAX_MM = 3000.0
 SAME_MM = 0.001
 
 
-# ---------------------------------------------------------------- shelf formulas
+# ---------------------------------------------------------------- formulas
 
-# Every cabinet family has MAX_SHELVES shelves drawn in it. Shelf Count
-# decides how many of them show, and formulas in the family work out
-# where they go. These are the parameters with a formula. Revit shows
-# them greyed out in Edit Type, because nobody can type in them.
+# Every cabinet family has MAX_SHELVES shelves and MAX_DOORS doors drawn
+# in it. Shelf Count and Door Count decide how many of them show, and
+# formulas in the family work out where they go. These are the parameters
+# with a formula. Revit shows them greyed out in Edit Type, because
+# nobody can type in them.
 SHELVES_SHOWN = "Shelves Shown"
 SHELF_OPENING = "Shelf Opening"
+DOORS_SHOWN = "Doors Shown"
+DOOR_EDGE_GAP = "Door Edge Gap"
+DOOR_WIDTH = "Door Width"
 
 
 def height_name(number):
@@ -107,12 +119,21 @@ def show_name(number):
     return "Show Shelf {0}".format(number)
 
 
+def show_door_name(number):
+    """The yes/no parameter that shows or hides a door."""
+    return "Show Door {0}".format(number)
+
+
+def shown_formula(count, most):
+    """The formula that keeps a count between 0 and 'most', whatever is
+    typed in Edit Type."""
+    return "if({0} > {1}, {1}, if({0} < 0, 0, {0}))".format(count, most)
+
+
 # (parameter, what it holds, formula). A formula can only use a
 # parameter that is above it in this list, or a size.
 FORMULAS = [
-    # Shelf Count, kept between 0 and MAX_SHELVES whatever is typed.
-    (SHELVES_SHOWN, "count",
-     "if({0} > {1}, {1}, if({0} < 0, 0, {0}))".format(SHELF_COUNT, MAX_SHELVES)),
+    (SHELVES_SHOWN, "count", shown_formula(SHELF_COUNT, MAX_SHELVES)),
     # The free height between two shelves: what is left of the height,
     # shared out equally. Two shelves make three openings.
     (SHELF_OPENING, "length",
@@ -130,6 +151,23 @@ for number in range(1, MAX_SHELVES + 1):
         (show_name(number), "yes/no",
          "{0} > {1}".format(SHELVES_SHOWN, number - 1)))
 
+FORMULAS += [
+    (DOORS_SHOWN, "count", shown_formula(DOOR_COUNT, MAX_DOORS)),
+    # Half the gap goes at each outer edge. Two cabinets side by side
+    # then have one whole gap between their doors.
+    (DOOR_EDGE_GAP, "length", "{0} / 2".format(DOOR_GAP)),
+    # Two doors: the width without the gap between them and the two half
+    # gaps at the edges, shared by two. One door: without the two half
+    # gaps. A hidden door is as wide as one door.
+    (DOOR_WIDTH, "length",
+     "if({0} > 1, ({1} - 2 * {2}) / 2, {1} - {2})".format(
+         DOORS_SHOWN, WIDTH, DOOR_GAP)),
+]
+for number in range(1, MAX_DOORS + 1):
+    FORMULAS.append(
+        (show_door_name(number), "yes/no",
+         "{0} > {1}".format(DOORS_SHOWN, number - 1)))
+
 
 def shelf_opening(sizes, shelf_count):
     """The formula of Shelf Opening, worked out here, in mm."""
@@ -144,6 +182,13 @@ def shelf_height(sizes, shelf_count, number):
         return (number * shelf_opening(sizes, shelf_count)
                 + (number - 1) * sizes[PANEL])
     return number * sizes[PANEL]
+
+
+def door_width(sizes, door_count):
+    """The formula of Door Width, worked out here, in mm."""
+    if door_count > 1:
+        return (sizes[WIDTH] - 2 * sizes[DOOR_GAP]) / 2.0
+    return sizes[WIDTH] - sizes[DOOR_GAP]
 
 
 # ---------------------------------------------------------------- planes
@@ -174,6 +219,15 @@ PLANES = [
     ("Shelf Left",           "x", "Left Side Inner",  +1, SHELF_GAP),
     ("Shelf Right",          "x", "Right Side Inner", -1, SHELF_GAP),
     ("Shelf Front",          "y", FRONT,              +1, SHELF_SETBACK),
+    # The outside of the doors, together
+    ("Doors Left",           "x", LEFT,               +1, DOOR_EDGE_GAP),
+    ("Doors Right",          "x", RIGHT,              -1, DOOR_EDGE_GAP),
+    ("Doors Bottom",         "z", "Box Bottom",       +1, DOOR_EDGE_GAP),
+    ("Doors Top",            "z", TOP,                -1, DOOR_EDGE_GAP),
+    ("Doors Front",          "y", FRONT,              -1, PANEL),
+    # Where door 1 ends and door 2 starts
+    ("Door 1 Right",         "x", "Doors Left",       +1, DOOR_WIDTH),
+    ("Door 2 Left",          "x", "Doors Right",      -1, DOOR_WIDTH),
 ]
 # And two for every shelf: "Shelf 1 Bottom" and "Shelf 1 Top".
 for number in range(1, MAX_SHELVES + 1):
@@ -232,12 +286,26 @@ for number in range(1, MAX_SHELVES + 1):
          ("Shelf Front", "Back Panel Front"),
          ("Shelf {0} Bottom".format(number), "Shelf {0} Top".format(number))))
 
+# The doors. Door 1 is on the left, and fills the whole front when it is
+# the only one.
+DOORS = [
+    ("Door 1",
+     ("Doors Left", "Door 1 Right"),
+     ("Doors Front", FRONT), ("Doors Bottom", "Doors Top")),
+    ("Door 2",
+     ("Door 2 Left", "Doors Right"),
+     ("Doors Front", FRONT), ("Doors Bottom", "Doors Top")),
+]
 
-def plane_positions(sizes, shelf_count):
+
+def plane_positions(sizes, shelf_count, door_count):
     """Where every plane is, in mm: {plane name: x, y or z}.
     'sizes' is {family parameter: mm}."""
-    # The heights of the shelves are not typed sizes, so add them first.
+    # The sizes that Revit works out with formulas are not in 'sizes', so
+    # add them first.
     sizes = dict(sizes)
+    sizes[DOOR_EDGE_GAP] = sizes[DOOR_GAP] / 2.0
+    sizes[DOOR_WIDTH] = door_width(sizes, door_count)
     for number in range(1, MAX_SHELVES + 1):
         sizes[height_name(number)] = shelf_height(sizes, shelf_count, number)
     positions = {
@@ -293,11 +361,12 @@ def read_size(text, imperial):
     return None
 
 
-def read_count(text):
-    """A typed number of shelves, or None if it is not a whole number
-    from 0 to MAX_SHELVES: "2" -> 2, "2.5" -> None, "6" -> None."""
+def read_count(text, most):
+    """A typed number of shelves or doors, or None if it is not a whole
+    number from 0 to 'most'. With most=5: "2" -> 2, "2.5" -> None,
+    "6" -> None."""
     text = text.strip()
-    for count in range(MAX_SHELVES + 1):
+    for count in range(most + 1):
         if text == str(count):
             return count
     return None
@@ -365,18 +434,20 @@ def most_text(mm, imperial):
 
 class BaseCabinet(object):
     """A base cabinet whose sizes have been checked.
-    'sizes' is {family parameter: mm}, and 'shelf_count' a whole number.
-    'imperial' only decides how its type name is written."""
+    'sizes' is {family parameter: mm}. 'shelf_count' and 'door_count' are
+    whole numbers. 'imperial' only decides how its type name is written."""
 
-    def __init__(self, sizes, shelf_count, imperial):
+    def __init__(self, sizes, shelf_count, door_count, imperial):
         self.sizes = sizes
         self.shelf_count = shelf_count
+        self.door_count = door_count
         self.imperial = imperial
 
     def type_name(self):
-        """The name of its type in Revit: "W600 H870 D560 S1", or
-        W24" H34 1/2" D24" S1 in an imperial project. S is the number of
-        shelves."""
+        """The name of its type in Revit: "W600 H870 D560 S1 DR2", or
+        W24" H34 1/2" D24" S1 DR2 in an imperial project. S is the number
+        of shelves and DR the number of doors. Without doors there is no
+        DR, so a cabinet from before there were doors keeps its name."""
         texts = []
         for parameter in (WIDTH, HEIGHT, DEPTH):
             mm = self.sizes[parameter]
@@ -384,21 +455,26 @@ class BaseCabinet(object):
                 texts.append(inch_text(mm))
             else:
                 texts.append(number_text(mm, 1))
-        return "W{0} H{1} D{2} S{3}".format(texts[0], texts[1], texts[2],
+        name = "W{0} H{1} D{2} S{3}".format(texts[0], texts[1], texts[2],
                                             self.shelf_count)
+        if self.door_count:
+            name += " DR{0}".format(self.door_count)
+        return name
 
 
 def check(texts, imperial):
     """Check what was typed in the window.
 
     'texts' is {box name: text} for every box in FIELDS, and for the
-    box "shelf_count".
+    boxes "shelf_count" and "door_count".
     Returns (cabinet, None) when every size is fine, or
     (None, (box name, message)) for the first size that is not."""
     sizes = dict(FIXED)
     if imperial:
+        sizes[DOOR_GAP] = IMPERIAL_DOOR_GAP
         example = '24, 34 1/2 or 600 mm'
     else:
+        sizes[DOOR_GAP] = METRIC_DOOR_GAP
         example = '600, 18.5 or 24"'
     for key, parameter, _metric, _imperial in FIELDS:
         mm = read_size(texts.get(key, ""), imperial)
@@ -421,6 +497,8 @@ def check(texts, imperial):
          "the two sides and a shelf between them"),
         ("height", HEIGHT, sizes[TOE_HEIGHT] + two_panels,
          "the toe kick, the bottom and the top rail"),
+        ("height", HEIGHT, sizes[TOE_HEIGHT] + sizes[DOOR_GAP],
+         "the toe kick and a door"),
         ("depth", DEPTH, 2 * sizes[RAIL] + sizes[BACK],
          "the two top rails and the back"),
         ("depth", DEPTH, sizes[TOE_SETBACK] + two_panels,
@@ -433,7 +511,7 @@ def check(texts, imperial):
                                .format(parameter, least_text(least, imperial),
                                        what))
 
-    shelf_count = read_count(texts.get("shelf_count", ""))
+    shelf_count = read_count(texts.get("shelf_count", ""), MAX_SHELVES)
     if shelf_count is None:
         return None, ("shelf_count", "{0} must be a whole number from 0 to {1}."
                                      .format(SHELF_COUNT, MAX_SHELVES))
@@ -445,4 +523,13 @@ def check(texts, imperial):
     if most < shelf_count:
         return None, ("shelf_count", "{0} can be at most {1} at this height."
                                      .format(SHELF_COUNT, most))
-    return BaseCabinet(sizes, shelf_count, imperial), None
+
+    door_count = read_count(texts.get("door_count", ""), MAX_DOORS)
+    if door_count is None:
+        return None, ("door_count", "{0} must be a whole number from 0 to {1}."
+                                    .format(DOOR_COUNT, MAX_DOORS))
+    # One door always fits, because the width was checked above.
+    if door_width(sizes, door_count) < MIN_MM:
+        return None, ("door_count", "{0} can be at most 1 at this width."
+                                    .format(DOOR_COUNT))
+    return BaseCabinet(sizes, shelf_count, door_count, imperial), None
