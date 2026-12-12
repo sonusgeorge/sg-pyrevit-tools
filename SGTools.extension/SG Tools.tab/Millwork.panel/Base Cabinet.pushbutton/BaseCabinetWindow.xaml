@@ -35,6 +35,11 @@
                      inches. script.py writes it. -->
                 <TextBlock x:Name="units_tb" TextWrapping="Wrap"/>
 
+                <!-- Hidden on a normal click; script.py shows it on Shift+click -->
+                <TextBlock x:Name="shift_tb" Margin="0,8,0,0" TextWrapping="Wrap"
+                           Foreground="{StaticResource SG.Accent}" Visibility="Collapsed"
+                           Text="Shift+click: Create makes the family file again."/>
+
                 <!-- One row per size: its name, the box to type in, and the
                      size the tool understood, in the project's unit. The last
                      row is the number of shelves. script.py fills the boxes and
@@ -109,6 +114,22 @@
                 <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" FontSize="12"
                            Foreground="{StaticResource SG.Muted}"
                            Text="Setback: how far the toe kick is from the front."/>
+
+                <!-- The folder the family file is saved in. script.py writes
+                     its name, and the whole path in the tooltip. -->
+                <Border Margin="0,14,0,0" Padding="0,12,0,0"
+                        BorderBrush="{StaticResource SG.Line}" BorderThickness="0,1,0,0">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Change" Margin="12,0,0,0"
+                                Style="{StaticResource SG.Button}" Click="change_folder_clicked"/>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Save folder"/>
+                            <TextBlock x:Name="folder_tb" Margin="0,2,0,0" FontSize="12"
+                                       TextTrimming="CharacterEllipsis"
+                                       Foreground="{StaticResource SG.Muted}"/>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
 
                 <!-- Problem notice: hidden until a size is wrong -->
                 <Border x:Name="notice" CornerRadius="6" Padding="10,8" Margin="0,12,0,0"

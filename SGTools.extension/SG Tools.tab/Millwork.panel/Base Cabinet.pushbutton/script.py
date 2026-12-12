@@ -12,7 +12,8 @@ ____________________________________________________________________
 How to use:
 1. Open a floor plan and click this button.
 2. Type the sizes and the shelf count, and click Create.
-3. The first time, pick the folder to save the family in.
+3. The first time, pick the folder to save the family in. The
+   Change button in the window picks another one.
 4. Click to place the cabinet. Press Esc when done.
 ____________________________________________________________________
 Good to know:
@@ -21,9 +22,12 @@ Good to know:
 - The cabinet is placed by the middle of its back edge.
 - The shelves are evenly spaced.
 - Changing a type changes every cabinet of that type.
-- Shift+click to make the family file again, in a folder you pick.
+- The family file is made once for each Revit version, then used
+  again in other projects. If you changed it by hand, the tool asks
+  before it uses or replaces it.
+- Shift+click to make the family file again.
 ____________________________________________________________________
-Version 0.4 (December 2026). Tested in Revit 2027."""
+Version 0.5 (December 2026). Tested in Revit 2024, partly in 2027."""
 __title__ = "Base\nCabinet"
 __author__ = "Sonu George"
 
@@ -45,9 +49,51 @@ from sgtools.banner import PickBanner
 doc = revit.doc
 uidoc = revit.uidoc
 app = doc.Application
-config = script.get_config()
 
 SHIFT_CLICK = EXEC_PARAMS.config_mode  # True when the button was Shift+clicked
+
+
+# The settings that pyRevit remembers for this button. The date is kept
+# for each Revit version, because each has its own family file.
+FOLDER_SETTING = "family_folder"
+DATE_SETTING = "family_date_" + app.VersionNumber
+TEMPLATE_SETTING = "casework_template"
+
+
+# Every open Revit keeps its own copy of pyRevit's settings file, and
+# saving writes that whole copy. "reload=True" reads the file again first,
+# so one Revit does not undo what another one saved.
+
+def remembered(name, default):
+    """The setting called 'name', or 'default' if it was never saved."""
+    return script.get_config(reload=True).get_option(name, default)
+
+
+def remember(name, value):
+    """Save a setting for the next time."""
+    script.get_config(reload=True).set_option(name, value)
+    script.save_config()
+
+
+# ---------------------------------------------------------------- the save folder
+
+def saved_folder():
+    """The folder that was picked before, or "" if there is none or it
+    has gone."""
+    folder = remembered(FOLDER_SETTING, "")
+    if os.path.isdir(folder):
+        return folder
+    return ""
+
+
+def pick_folder(owner=None):
+    """Let the user pick the save folder, and remember it. Returns it, or
+    None if they cancelled. 'owner' is the window to stay in front of."""
+    folder = forms.pick_folder(title="Pick the folder to save millwork families in",
+                               owner=owner)
+    if folder:
+        remember(FOLDER_SETTING, folder)
+    return folder
 
 
 # ---------------------------------------------------------------- the window
@@ -70,6 +116,10 @@ class BaseCabinetWindow(forms.WPFWindow):
         else:
             self.units_tb.Text = "Metric project: 600 is mm. 24\" works too."
 
+        # On Shift+click, say so: the question only comes after Create.
+        if SHIFT_CLICK:
+            self.shift_tb.Visibility = Visibility.Visible
+
         # The text box of each size, by its name in cabinet.FIELDS (the
         # box for "width" is width_tb). Filling a box runs
         # field_changed, which writes the size beside it.
@@ -84,6 +134,24 @@ class BaseCabinetWindow(forms.WPFWindow):
         self.boxes["shelf_count"] = self.shelf_count_tb
         self.shelf_count_tb.Text = cabinet.START_SHELVES
         self.shelf_count_hint.Text = "0 to {0}".format(cabinet.MAX_SHELVES)
+        self.show_folder()
+
+    def show_folder(self):
+        """Write the save folder in the window: its last two names, with
+        the whole path in the tooltip."""
+        folder = saved_folder()
+        names = folder.split("\\")
+        if not folder:
+            self.folder_tb.Text = "Not picked yet"
+        elif len(names) > 2:
+            self.folder_tb.Text = "...\\" + "\\".join(names[-2:])
+        else:
+            self.folder_tb.Text = folder
+        self.folder_tb.ToolTip = folder or None
+
+    def change_folder_clicked(self, sender, args):
+        pick_folder(owner=self)
+        self.show_folder()
 
     def window_loaded(self, sender, args):
         # Start in the width, selected, so typing replaces it.
@@ -141,26 +209,13 @@ def ask(question, details):
         script.exit()
 
 
-def get_folder():
-    """The folder to save the family in: picked the first time, then
-    remembered. Picked again on Shift+click, or if it has gone."""
-    folder = config.get_option("family_folder", "")
-    if SHIFT_CLICK or not os.path.isdir(folder):
-        folder = forms.pick_folder(title="Pick the folder to save millwork families in")
-        if not folder:
-            script.exit()
-        config.set_option("family_folder", folder)
-        script.save_config()
-    return folder
-
-
 def get_template():
     """The Metric Casework template: looked for in Revit's family
     template folder. If it is not there, the file picked last time is
     used, or you are asked to pick it (and that choice is remembered)."""
     template = millworkrevit.find_casework_template(app)
     if template is None:
-        picked_before = config.get_option("casework_template", "")
+        picked_before = remembered(TEMPLATE_SETTING, "")
         if os.path.isfile(picked_before):
             template = picked_before
     if template is None:
@@ -174,42 +229,86 @@ def get_template():
                                    title="Pick the Metric Casework family template (.rft)")
         if not template:
             script.exit()
-        config.set_option("casework_template", template)
-        script.save_config()
+        remember(TEMPLATE_SETTING, template)
     return template
 
 
-def make_family(base_cabinet):
-    """Make the family file and load it into the project. Returns the
-    loaded family and the folder the file is in."""
-    folder = get_folder()
-    path = os.path.join(folder, cabinet.FAMILY_NAME + ".rfa")
-    if os.path.isfile(path):
-        ask("Replace the family file that is already there?",
-            path + "\n\nYes makes the file again. Anything changed in it by "
-                   "hand is lost.\nNo stops the tool. To use that file as it "
-                   "is, load it into the project yourself and run the tool "
-                   "again.")
-    template = get_template()
-    try:
-        millworkrevit.make_family_file(app, template, base_cabinet, path)
-    except Exception as error:
-        forms.alert("The family could not be made, so nothing was loaded.",
-                    sub_msg="If this file is open in Revit, close it and try "
-                            "again:\n" + path + "\n\nClick 'Show details' for "
-                            "Revit's message.",
-                    expanded=str(error),
+def can_use_file(path):
+    """Decide about the family file at 'path': True to use it, False to
+    make it (again). Asks the user when that is their choice, and stops
+    the tool if they cancel."""
+    if not os.path.isfile(path):
+        return False
+    if millworkrevit.is_open(app, path):
+        forms.alert("The family file is open in Revit.",
+                    sub_msg="Save and close it, then run the tool again:\n" + path,
                     exitscript=True)
+    if SHIFT_CLICK:
+        ask("Make the family file again?",
+            path + "\n\nYes replaces it. Revit keeps the old one beside it, "
+                   "with a number in its name.\nNo stops the tool.")
+        return False
+    problem = millworkrevit.file_problem(app, path)
+    if problem is not None:
+        ask("The saved family file can't be used. Make a new one?",
+            problem + "\n" + path + "\n\nYes replaces it. Revit keeps the old "
+            "one beside it, with a number in its name.\nNo stops the tool.")
+        return False
+    if millworkrevit.file_date(path) == remembered(DATE_SETTING, 0):
+        return True  # nobody saved it since this tool did
+
+    use, make, cancel = "Use it", "Make a new one", "Cancel"
+    answer = forms.alert("Use this family file?",
+                         sub_msg="It is not as this tool last saved it. It was "
+                                 "changed by hand, or somebody else made it:\n"
+                                 + path + "\n\nIf you make a new one, Revit keeps the "
+                                 "old one beside it, with a number in its name.",
+                         options=[use, make, cancel])
+    if answer == use:
+        remember_date(path)  # so it is not asked again for this change
+        return True
+    if answer == make:
+        return False
+    script.exit()
+
+
+def remember_date(path):
+    """Remember when the family file was last saved, to notice later that
+    somebody changed it."""
+    remember(DATE_SETTING, millworkrevit.file_date(path))
+
+
+def get_family(base_cabinet):
+    """Load the family into the project, from the saved file if it can be
+    used, and otherwise from a new one. Returns the loaded family and a
+    short text saying which it was."""
+    folder = saved_folder() or pick_folder()
+    if not folder:
+        script.exit()
+    path = millworkrevit.file_path(app, folder)
+    if can_use_file(path):
+        news = "Used the saved {} family".format(cabinet.FAMILY_NAME)
+    else:
+        news = "{} family saved".format(cabinet.FAMILY_NAME)
+        template = get_template()
+        try:
+            millworkrevit.make_family_file(app, template, base_cabinet, path)
+        except Exception as error:
+            forms.alert("The family could not be made, so nothing was loaded.",
+                        sub_msg="Check that you can save files here:\n" + path
+                                + "\n\nClick 'Show details' for Revit's message.",
+                        expanded=str(error),
+                        exitscript=True)
+        remember_date(path)
     try:
         family = millworkrevit.load_family(doc, path, cabinet.FAMILY_NAME)
     except Exception as error:
-        forms.alert("The family was saved, but Revit could not load it into "
-                    "the project.",
-                    sub_msg="It is saved as:\n" + path
+        forms.alert("Revit could not load the family into the project.",
+                    sub_msg="Its file is:\n" + path
                             + "\n\nClick 'Show details' for Revit's message.",
                     expanded=str(error),
                     exitscript=True)
-    return family, folder
+    return family, news
 
 
 # ---------------------------------------------------------------- the steps
@@ -235,14 +334,18 @@ type_name = base_cabinet.type_name()
 
 # 3. The family. If the project has it already, with everything this
 #    version needs, it is used as it is. Otherwise, or on Shift+click, it
-#    is made and loaded. Ask before replacing one that is in the project.
+#    is loaded from its file. Ask before replacing one that is in the
+#    project.
 family = millworkrevit.find_family(doc, cabinet.FAMILY_NAME)
+old_ids = []  # the types that are in the project now, before loading
+if family is not None:
+    old_ids = [old.Id for old in millworkrevit.family_types(doc, family)]
 is_ours = family is not None and millworkrevit.is_our_cabinet(doc, family)
 is_ready = is_ours and millworkrevit.is_up_to_date(doc, family)
 if is_ours and not is_ready:
     ask("Update the family \"{}\" in this project?".format(cabinet.FAMILY_NAME),
-        "An earlier version of this tool made it, without shelves.\nYes makes "
-        "the family again and loads it. Cabinets that are already placed keep "
+        "An earlier version of this tool made it, without shelves.\nYes loads "
+        "the new one. Cabinets that are already placed keep "
         "their sizes and get no shelves, but anything changed by hand in the "
         "family is lost.\nNo stops the tool.")
 elif family is not None and not is_ours:
@@ -250,15 +353,18 @@ elif family is not None and not is_ours:
         "This project has a family of that name that this tool did not make. "
         "Yes replaces it, and cabinets placed with it change.\nNo stops the "
         "tool, so you can rename that family first.")
-folder = None  # stays None when no file was made
+news = None  # stays None when nothing was loaded
 if not is_ready or SHIFT_CLICK:
-    family, folder = make_family(base_cabinet)
+    family, news = get_family(base_cabinet)
 
 # 4. The type for this size and number of shelves. If there is one of
 #    that name with other sizes, ask first, because placed cabinets of
-#    that type change too.
+#    that type change too. A type that has only just come in with the
+#    family file has no placed cabinets, so don't ask for that one. The
+#    other types that came with the file are removed again.
 symbol = millworkrevit.find_type(doc, family, type_name)
-if symbol is not None and not millworkrevit.has_sizes(symbol, base_cabinet):
+if (symbol is not None and symbol.Id in old_ids
+        and not millworkrevit.has_sizes(symbol, base_cabinet)):
     ask("Change the type \"{}\"?".format(type_name),
         "This project has that type with other sizes, for example another "
         "panel thickness, toe kick or number of shelves.\nYes gives it the "
@@ -266,6 +372,8 @@ if symbol is not None and not millworkrevit.has_sizes(symbol, base_cabinet):
         "the tool.")
 try:
     symbol = millworkrevit.ready_type(doc, family, base_cabinet)
+    if news is not None:
+        millworkrevit.delete_extra_types(doc, family, symbol, old_ids)
 except Exception as error:
     forms.alert("Revit could not make the type \"{}\".".format(type_name),
                 sub_msg="Click 'Show details' for Revit's message.",
@@ -293,8 +401,9 @@ if refused:
                         "Casework > {}).".format(cabinet.FAMILY_NAME),
                 exitscript=True)
 
-# 6. If the family file was made, say where it is, in a teal banner that
-#    closes by itself.
-if folder is not None:
-    PickBanner(cabinet.FAMILY_NAME + " family saved", __revit__,
-               hint="In " + folder).show_for(4)
+# 6. If the family was loaded, say so and where its file is, in a teal
+#    banner that closes by itself.
+if news is not None:
+    PickBanner(news, __revit__,
+               hint="In " + os.path.dirname(
+                   millworkrevit.file_path(app, saved_folder()))).show_for(4)

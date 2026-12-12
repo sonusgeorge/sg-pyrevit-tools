@@ -4,9 +4,9 @@
 
 The start of a set of tools for custom millwork families. It has one button, **Base Cabinet**, which makes a base cabinet from separate panels, with 0 to 5 shelves. The sizes and the number of shelves can be changed later in Revit, and the panels follow.
 
-**Status:** version 0.4, tested in Revit 2027. Version 0.3 was tested in Revit 2024 and 2027. Written to be compatible with 2024 to 2027.
+**Status:** version 0.5 (the save folder), tested in Revit 2024 and partly in 2027. Version 0.4 was tested in Revit 2027, and version 0.3 in Revit 2024 and 2027. Written to be compatible with 2024 to 2027.
 
-**Planned next:** a visible save folder and reusing the saved family file, then doors, then a cut list.
+**Planned next:** doors, then a cut list.
 
 ## What the Base Cabinet button does
 
@@ -24,15 +24,35 @@ The start of a set of tools for custom millwork families. It has one button, **B
 
    A plain number is in the project's unit: mm in a metric project, inches in an imperial one. The line at the top of the window says which. `600 mm`, `24"`, `2'` and `3/4` mean the same in every project. The size it understood is shown beside each box.
 2. When you click **Create**, the sizes are checked. If one is wrong, or the panels or shelves would not fit, a red message says which and why, and the window stays open. No size can be larger than 3000 mm (118"), which catches 600 typed in an imperial project.
-3. If the project has no **Base Cabinet** family yet, it is made from Revit's **Metric Casework** template, saved as `Base Cabinet.rfa` in your millwork folder, and loaded. You pick that folder the first time. After that it is remembered.
+3. If the project has no **Base Cabinet** family yet, it is loaded from the saved family file. If there is no such file yet, it is made from Revit's **Metric Casework** template first. See "The saved family file" below.
 4. Your size becomes a type of that family, such as `W600 H870 D560 S1`. S is the number of shelves. In an imperial project it is `W24" H34 1/2" D24" S1`.
 5. You click in the plan to place cabinets, as many as you like, and press Esc to finish.
 
-It asks before it replaces a family file that is already in the folder, replaces a "Base Cabinet" family that it did not make, or changes a type that has other sizes.
+It asks before it replaces the saved family file, replaces a "Base Cabinet" family that it did not make, or changes a type that has other sizes.
 
 If the project has a family made by version 0.2, before there were shelves, it offers to update it. Cabinets that are already placed keep their sizes and get no shelves.
 
-**Shift+click** makes the family file again, in a folder you pick.
+**Shift+click** makes the family file again, for example after the file was edited badly. The window says so in teal, and after Create the tool asks before it replaces the file.
+
+## The saved family file
+
+You pick a save folder the first time. After that it is remembered, and the window shows it. The **Change** button picks another one. Files that are already saved stay where they are.
+
+Each Revit version has its own folder inside it, because an older Revit can't open a file from a newer one:
+
+```
+save folder
+  Revit 2024
+    Base Cabinet.rfa
+  Revit 2027
+    Base Cabinet.rfa
+```
+
+The file is made once and then used in every project. Only the size you asked for is added to the project, not the other types that are saved in the file.
+
+You can change the file by hand, for example to add materials or handles. The tool remembers when it last saved the file. If the file was saved again since then, it asks whether to use it, make a new one, or stop. Before it uses a file, it checks that the file has every type parameter the tool needs. It does not check the panels or the formulas. When a file is replaced, Revit keeps the old one beside it, with a number in its name, such as `Base Cabinet.0001.rfa`.
+
+A project that has the family already keeps using its own copy, not the file.
 
 ## How the cabinet is built
 
@@ -86,13 +106,13 @@ The type keeps its name when you change its sizes there, so rename it to match. 
 | File | What it does |
 | --- | --- |
 | `lib/sgtools/cabinet.py` | The maths, in plain Python without Revit. It reads and checks the sizes. Four lists describe the cabinet: `PLANES`, where each reference plane is measured from another plane, `PANELS` and `SHELVES`, where each one lies between six planes, and `FORMULAS`, which space the shelves. |
-| `lib/sgtools/millworkrevit.py` | The Revit side. It turns the lists into parameters, formulas, reference planes, labelled dimensions and solids, and locks every face to its plane. It also saves and loads the family, and makes a type for each size. |
+| `lib/sgtools/millworkrevit.py` | The Revit side. It turns the lists into parameters, formulas, reference planes, labelled dimensions and solids, and locks every face to its plane. It also saves, checks and loads the family file, and makes a type for each size. |
 | `Base Cabinet.pushbutton/BaseCabinetWindow.xaml` | The layout of the window. |
 | `Base Cabinet.pushbutton/script.py` | The button. It shows the window, asks the questions, and calls the other files in order. |
 
 A parameter moves a plane through its labelled dimension, and the plane moves the panels locked to it. This is the same as building the family by hand with reference planes, dimensions and the Align tool.
 
-pyRevit remembers two settings for the button: `family_folder`, and `casework_template` if you had to pick the template by hand.
+pyRevit remembers these settings for the button: `family_folder`, `family_date_2027` (one for each Revit version: when the tool last saved or used the family file), and `casework_template` if you had to pick the template by hand.
 
 ## Test checklist
 
@@ -108,7 +128,7 @@ Use a metric test project, and an imperial one for steps 15 to 17. After getting
 8. In a project that has a family from version 0.2, run the button. It should offer to update it. After Yes, the cabinets already placed should look the same.
 9. Type `abc` in a size box. The size beside it should turn into `?`.
 10. Open the window and leave it with Cancel, with Esc and with the x. Nothing should change.
-11. Shift+click the button and click Create. It should ask for a folder, and before replacing a file that is there. Cabinets that are already placed should keep their sizes.
+11. Shift+click the button. The window should show a teal line about Shift+click. Click Create. It should ask before making the file again. Cabinets that are already placed should keep their sizes.
 12. Run it on a sheet. It should say that the cabinet can't be placed in this view.
 13. Run it with a family open in the family editor. It should say "Open a project first, then run this tool."
 14. Click Edit Family on a cabinet. The planes should have names and labelled dimensions. Close it without saving.
@@ -116,11 +136,16 @@ Use a metric test project, and an imperial one for steps 15 to 17. After getting
 16. There, type `600` in Width and click Create. A red message should say that the width can be at most 118".
 17. There, type `600 mm` in Width. The text beside it should say 23.622".
 
-With version 0.4, steps 1, 15, 16 and 17 were done in Revit 2027, with other shelf counts than the starting one. Version 0.4 has not been clicked through in Revit 2024 yet. The other steps were last done with version 0.3 or not reported.
+18. Open a new project, run the button and click Create. It should not make the file again: the teal banner at the end says "Used the saved Base Cabinet family".
+19. Open the family file from the save folder, change something small, save it and close it. Run the button in a new project. It should ask whether to use the file. Cancel stops the tool. Use it loads the file, with your change.
+20. Leave the family file open in Revit and run the button in a new project. It should say that the file is open.
+21. Click Change in the window and pick another folder. The window should show it, also the next time.
+
+With version 0.5, steps 18 to 20 were done in Revit 2024 (in step 19 only Use it), and step 21 in Revit 2027. Not done yet: making the family file in Revit 2027, and the Create part of step 11 (Shift+click).
 
 ## If it fails
 
 - **The button is missing, or a module is not found:** reload pyRevit.
 - **"The Metric Casework template was not found":** check File > Options > File Locations > Default path for family template files.
-- **"The family could not be made":** click Show details. The usual causes are a folder that can't be written to, or `Base Cabinet.rfa` being open in Revit.
-- **The family file can't be loaded in an older Revit:** a file saved in Revit 2027 does not open in 2024. Run the button in the older version and let it make the file again. Revit then says that the old file was saved in a later version. Close that message, and the tool carries on.
+- **"The family could not be made":** click Show details. The usual cause is a save folder that can't be written to. Pick another one with Change.
+- **"The family file is open in Revit":** save and close `Base Cabinet.rfa`, then run the button again.

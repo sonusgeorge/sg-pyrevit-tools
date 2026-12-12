@@ -1,13 +1,12 @@
 # -*- coding: utf-8 -*-
 """The Revit side of the Millwork tools: finding the family template,
-building the cabinet family, loading it into the project, and giving it
-a type for each size.
+building the cabinet family, checking a saved family file, loading it
+into the project, and giving it a type for each size.
 
 What the cabinet is made of comes from cabinet.py (its PLANES, PANELS,
 SHELVES and FORMULAS lists). This file only turns those lists into Revit
-elements. It keeps
-working in mm, and at() and feet() change to feet, the unit Revit works
-in inside, at the last moment.
+elements. It keeps working in mm, and at() and feet() change to feet,
+the unit Revit works in inside, at the last moment.
 """
 
 import os
@@ -34,6 +33,12 @@ NEW_PARAMETERS = [cabinet.PANEL, cabinet.BACK, cabinet.RAIL,
 VERSION_02_PARAMETERS = [cabinet.WIDTH, cabinet.HEIGHT, cabinet.DEPTH,
                          cabinet.PANEL, cabinet.BACK, cabinet.RAIL,
                          cabinet.TOE_HEIGHT, cabinet.TOE_SETBACK]
+
+# Everything a family needs to work with this version of the tool.
+NEEDED_PARAMETERS = (VERSION_02_PARAMETERS
+                     + [cabinet.SHELF_SETBACK, cabinet.SHELF_GAP,
+                        cabinet.SHELF_COUNT]
+                     + [name for name, _kind, _formula in cabinet.FORMULAS])
 
 # What Revit calls the kinds of parameter in cabinet.FORMULAS.
 KINDS = {
@@ -335,6 +340,9 @@ def make_family_file(app, template_path, base_cabinet, path):
     """Make a new family from the template, build the cabinet in it, and
     save it as 'path', replacing a file of that name if there is one.
     The family is closed afterwards, even if something failed."""
+    folder = os.path.dirname(path)
+    if not os.path.isdir(folder):
+        os.makedirs(folder)
     family_doc = app.NewFamilyDocument(template_path)
     if family_doc is None:
         raise Exception("Revit could not make a new family from " + template_path)
@@ -358,6 +366,61 @@ def make_family_file(app, template_path, base_cabinet, path):
             family_doc.Close(False)
         except Exception:
             pass
+
+
+# ---------------------------------------------------------------- the saved file
+
+def file_path(app, folder):
+    """Where this Revit version keeps the family file: in a folder of its
+    own, such as "Revit 2024", inside the save folder. An older Revit
+    can't open a file from a newer one, so they must not share it."""
+    return os.path.join(folder, "Revit " + app.VersionNumber,
+                        cabinet.FAMILY_NAME + ".rfa")
+
+
+def file_date(path):
+    """When the file was last saved, as a whole number (the seconds since
+    1970). A different number means that somebody saved it again."""
+    return int(os.path.getmtime(path))
+
+
+def is_open(app, path):
+    """True if this file is open in this Revit."""
+    for open_doc in app.Documents:
+        if open_doc.PathName.lower() == path.lower():
+            return True
+    return False
+
+
+def file_problem(app, path):
+    """Why the tool can't use this family file, as a sentence for the
+    user, or None if it can.
+
+    The file is opened without showing it and closed without saving, so
+    it does not change. Check is_open first: closing a file that the user
+    has open would close it for them too."""
+    try:
+        # This reads only the start of the file, without opening it.
+        info = DB.BasicFileInfo.Extract(path)
+        if info.IsSavedInLaterVersion:
+            return "It was saved in a newer Revit."
+        family_doc = app.OpenDocumentFile(path)
+    except Exception:
+        return "Revit can't open it."
+    try:
+        if not family_doc.IsFamilyDocument:
+            return "It is not a family."
+        # Only type parameters count. One that was changed to an instance
+        # parameter is different for each cabinet, not for each type.
+        names = [parameter.Definition.Name
+                 for parameter in family_doc.FamilyManager.Parameters
+                 if not parameter.IsInstance]
+    finally:
+        family_doc.Close(False)
+    missing = [name for name in NEEDED_PARAMETERS if name not in names]
+    if missing:
+        return "These type parameters are missing: " + ", ".join(missing) + "."
+    return None
 
 
 # ---------------------------------------------------------------- the project
@@ -452,9 +515,7 @@ def is_our_cabinet(doc, family):
 def is_up_to_date(doc, family):
     """True if the family has everything this version of the tool needs.
     False if an earlier version made it, so it has no shelves."""
-    names = VERSION_02_PARAMETERS + NEW_PARAMETERS + [cabinet.SHELF_COUNT]
-    names += [name for name, _kind, _formula in cabinet.FORMULAS]
-    return has_parameters(doc, family, names)
+    return has_parameters(doc, family, NEEDED_PARAMETERS)
 
 
 def find_type(doc, family, type_name):
@@ -499,6 +560,24 @@ def ready_type(doc, family, base_cabinet):
     if not has_sizes(symbol, base_cabinet):
         raise Exception("Revit refused these sizes.")
     return symbol
+
+
+def delete_extra_types(doc, family, symbol, old_ids):
+    """Delete the types that came along with the family file, except
+    'symbol', the one that was asked for. 'old_ids' are the ids of the
+    types that were in the project before the file was loaded; those
+    stay.
+
+    No cabinet of the new types has been placed yet, so nothing is lost,
+    and they stay in the file."""
+    extra = [other.Id for other in family_types(doc, family)
+             if other.Id != symbol.Id and other.Id not in old_ids]
+    if not extra:
+        return
+    with revit.Transaction("Remove the extra {} types".format(cabinet.FAMILY_NAME),
+                           doc=doc, log_errors=False):
+        for id_ in extra:
+            doc.Delete(id_)
 
 
 def place(uidoc, symbol):
