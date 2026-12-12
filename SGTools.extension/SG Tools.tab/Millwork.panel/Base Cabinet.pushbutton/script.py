@@ -5,8 +5,9 @@ What it does:
 Makes a Casework family called "Base Cabinet" from ten panels: the
 sides, bottom, top rails, back and toe kick, with 0 to 5 shelves.
 Each size you ask for becomes a type of that family, such as
-"W600 H870 D560 S1" (S is the number of shelves). You can change
-the sizes and Shelf Count later in Edit Type.
+"W600 H870 D560 S1" (S is the number of shelves), with inches in
+an imperial project. You can change the sizes and Shelf Count
+later in Edit Type.
 ____________________________________________________________________
 How to use:
 1. Open a floor plan and click this button.
@@ -15,13 +16,14 @@ How to use:
 4. Click to place the cabinet. Press Esc when done.
 ____________________________________________________________________
 Good to know:
-- 600 is read as mm. 24" or 3/4 is read as inches.
+- A plain number is in the project's unit: mm in a metric project,
+  inches in an imperial one. 600 mm, 24" and 3/4 work in both.
 - The cabinet is placed by the middle of its back edge.
 - The shelves are evenly spaced.
 - Changing a type changes every cabinet of that type.
 - Shift+click to make the family file again, in a folder you pick.
 ____________________________________________________________________
-Version 0.3 (December 2026). Tested in Revit 2024 and 2027."""
+Version 0.4 (December 2026). Tested in Revit 2027."""
 __title__ = "Base\nCabinet"
 __author__ = "Sonu George"
 
@@ -34,7 +36,7 @@ import clr
 clr.AddReference("PresentationCore")
 from System.Windows import Visibility
 
-from pyrevit import revit, forms, script, EXEC_PARAMS
+from pyrevit import revit, DB, forms, script, EXEC_PARAMS
 from Autodesk.Revit.Exceptions import InvalidOperationException
 
 from sgtools import STYLES, cabinet, millworkrevit
@@ -52,21 +54,32 @@ SHIFT_CLICK = EXEC_PARAMS.config_mode  # True when the button was Shift+clicked
 
 class BaseCabinetWindow(forms.WPFWindow):
     """Asks for the cabinet's sizes and shelves. After it closes, 'result' is a
-    cabinet.BaseCabinet, or None if it was cancelled."""
+    cabinet.BaseCabinet, or None if it was cancelled.
+    'imperial' is True if a plain number means inches, False for mm."""
 
-    def __init__(self):
+    def __init__(self, imperial):
         # Load the shared SG Tools look first, then this window's layout.
         self.merge_resource_dict(STYLES)
         forms.WPFWindow.__init__(self, "BaseCabinetWindow.xaml")
         self.result = None
+        self.imperial = imperial
+
+        # The line at the top says what a plain number means.
+        if imperial:
+            self.units_tb.Text = "Imperial project: 24 is inches. 600 mm works too."
+        else:
+            self.units_tb.Text = "Metric project: 600 is mm. 24\" works too."
 
         # The text box of each size, by its name in cabinet.FIELDS (the
         # box for "width" is width_tb). Filling a box runs
         # field_changed, which writes the size beside it.
         self.boxes = {}
-        for key, _parameter, start in cabinet.FIELDS:
+        for key, _parameter, metric_start, imperial_start in cabinet.FIELDS:
             self.boxes[key] = getattr(self, key + "_tb")
-            self.boxes[key].Text = start
+            if imperial:
+                self.boxes[key].Text = imperial_start
+            else:
+                self.boxes[key].Text = metric_start
         # The number of shelves is not a size, so it is not in FIELDS.
         self.boxes["shelf_count"] = self.shelf_count_tb
         self.shelf_count_tb.Text = cabinet.START_SHELVES
@@ -81,13 +94,13 @@ class BaseCabinetWindow(forms.WPFWindow):
         """Runs when the text in a size box changes. 'sender' is that
         box."""
         # Write the size beside the box, in the text with the same name
-        # but ending in _mm: width_tb -> width_mm.
-        mm = cabinet.read_size(sender.Text)
-        beside = getattr(self, sender.Name.replace("_tb", "_mm"))
+        # but ending in _size: width_tb -> width_size.
+        mm = cabinet.read_size(sender.Text, self.imperial)
+        beside = getattr(self, sender.Name.replace("_tb", "_size"))
         if mm is None:
             beside.Text = "?"
         else:
-            beside.Text = "= {0} mm".format(cabinet.mm_text(mm, 2))
+            beside.Text = "= " + cabinet.size_text(mm, self.imperial)
         # Hide the problem notice until Create is pressed again.
         self.notice.Visibility = Visibility.Collapsed
 
@@ -99,7 +112,7 @@ class BaseCabinetWindow(forms.WPFWindow):
         texts = {}
         for key, box in self.boxes.items():
             texts[key] = box.Text
-        result, problem = cabinet.check(texts)
+        result, problem = cabinet.check(texts, self.imperial)
         if problem is not None:
             # Say what is wrong in red, and put the cursor in that box.
             # The window stays open.
@@ -209,9 +222,11 @@ if doc.IsFamilyDocument:
                         "placed there.",
                 exitscript=True)
 
-# 2. Ask for the sizes and shelves. The window checks them before it closes.
-#    Cancel, Esc or the x stops the tool.
-window = BaseCabinetWindow()
+# 2. Ask for the sizes and shelves, in the project's unit: inches in an
+#    imperial project, mm in a metric one. The window checks them before
+#    it closes. Cancel, Esc or the x stops the tool.
+imperial = doc.DisplayUnitSystem == DB.DisplayUnit.IMPERIAL
+window = BaseCabinetWindow(imperial)
 window.show_dialog()
 base_cabinet = window.result
 if base_cabinet is None:

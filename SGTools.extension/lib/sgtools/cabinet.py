@@ -6,6 +6,10 @@ Plain Python with no Revit, so it can be checked outside Revit and moved
 to C# later. Every size here is in millimetres. millworkrevit.py turns
 them into feet, the unit Revit works in inside.
 
+Only the texts people read and type follow the project: inches in an
+imperial project, mm in a metric one. The functions that read or write
+such a text are told which with 'imperial' (True or False).
+
 The cabinet is described with four lists:
 - PLANES: the reference planes, each measured from another plane.
 - PANELS: the panels, each lying between six of those planes.
@@ -50,15 +54,15 @@ MAX_SHELVES = 5
 START_SHELVES = '1'
 
 # The sizes the window asks for: (name of its box in the window, family
-# parameter, what the box starts with). A start text is read in the same
-# way as a typed one, so it can be in inches or in mm.
+# parameter, what the box starts with in a metric project, and in an
+# imperial one). A start text is read in the same way as a typed one.
 FIELDS = [
-    ("width", WIDTH, '600'),
-    ("height", HEIGHT, '870'),
-    ("depth", DEPTH, '560'),
-    ("toe_kick_height", TOE_HEIGHT, '100'),
-    ("toe_kick_setback", TOE_SETBACK, '50'),
-    ("panel_thickness", PANEL, '3/4"'),
+    ("width", WIDTH, '600', '24'),
+    ("height", HEIGHT, '870', '34 1/2'),
+    ("depth", DEPTH, '560', '24'),
+    ("toe_kick_height", TOE_HEIGHT, '100', '4'),
+    ("toe_kick_setback", TOE_SETBACK, '50', '3'),
+    ("panel_thickness", PANEL, '20', '3/4'),
 ]
 
 # The sizes the window does not ask for, in mm. They can be changed in
@@ -73,6 +77,14 @@ FIXED = {
 # Revit cannot draw an edge much shorter than 0.8 mm, so no panel, and
 # no gap between two panels, may be smaller than this.
 MIN_MM = 1.0
+
+# No size may be larger than this, about 118". It catches a size typed
+# in the wrong unit, such as 600 in an imperial project (50 feet).
+MAX_MM = 3000.0
+
+# Sums of decimals can end a hair off, such as 1681.0800000001. Sizes
+# closer together than this count as equal.
+SAME_MM = 0.001
 
 
 # ---------------------------------------------------------------- shelf formulas
@@ -244,7 +256,7 @@ def plane_positions(sizes, shelf_count):
 # ---------------------------------------------------------------- reading
 
 # A plain number, with or without "mm": 600, 600.5, 600 mm.
-MM_TEXT = re.compile(r"^(\d+(?:\.\d+)?)\s*(?:mm)?$")
+NUMBER_TEXT = re.compile(r"^(\d+(?:\.\d+)?)\s*(mm)?$")
 
 # A length in feet and inches. Every part may be left out:
 #   feet 2'   whole inches 24   fraction 3/4   the mark "
@@ -255,21 +267,27 @@ INCH_TEXT = re.compile(
     r"""\s*"?$""")                                  # the inch mark
 
 
-def read_size(text):
+def read_size(text, imperial):
     """A typed size in mm, or None if it can't be read.
 
-    A plain number is mm. A " or ' mark or a fraction makes it inches:
-    "600" -> 600.0, "18 mm" -> 18.0, '24"' -> 609.6, "3/4" -> 19.05,
-    '34 1/2"' -> 876.3, "2' 6" -> 762.0, "abc" -> None."""
+    A plain number is in the project's unit:
+    "24" -> 609.6 in an imperial project, 24.0 in a metric one.
+    These are the same in every project, because the text itself says
+    what it is. "mm" makes it mm. A " or ' mark or a fraction makes it
+    inches: "18 mm" -> 18.0, '24"' -> 609.6, "3/4" -> 19.05,
+    '34 1/2"' -> 876.3, "2' 6" -> 762.0. And "abc" -> None."""
     text = text.lower()
     for symbol, written in units.FRACTIONS.items():
         text = text.replace(symbol, written)  # one-letter fractions
     text = text.strip()
     if not text:
         return None
-    plain = MM_TEXT.match(text)
+    plain = NUMBER_TEXT.match(text)
     if plain:
-        return float(plain.group(1))
+        number = float(plain.group(1))
+        if imperial and not plain.group(2):  # group 2 is the "mm"
+            return number * units.MM_PER_INCH
+        return number
     if INCH_TEXT.match(text):
         return units.inch_text_to_mm(text)
     return None
@@ -285,35 +303,92 @@ def read_count(text):
     return None
 
 
-def mm_text(mm, decimals=1):
-    """A size as text, without zeros at the end: 600.0 -> "600",
-    609.6 -> "609.6". With decimals=2, 19.05 -> "19.05"."""
-    text = "{0:.{1}f}".format(mm, decimals)
+# ---------------------------------------------------------------- writing
+
+def number_text(number, decimals):
+    """A number as text, without zeros at the end: 600.0 -> "600",
+    and with decimals=2, 19.05 -> "19.05"."""
+    text = "{0:.{1}f}".format(number, decimals)
     if "." in text:
         text = text.rstrip("0").rstrip(".")
     return text
+
+
+def inch_text(mm):
+    """A size in mm, written in inches: 609.6 -> 24", 876.3 -> 34 1/2",
+    19.05 -> 3/4". A size that is not a whole number of 1/32" is written
+    in decimals: 600 -> 23.622"."""
+    inches = mm / units.MM_PER_INCH
+    parts = int(round(inches * 32))  # how many 1/32" it is
+    if parts == 0 or abs(parts / 32.0 - inches) > 0.0002:
+        return number_text(inches, 3) + '"'
+    whole, top = divmod(parts, 32)  # 1104 parts -> 34 and 16 left over
+    bottom = 32
+    while top and top % 2 == 0:  # 16/32 -> 8/16 -> 4/8 -> 2/4 -> 1/2
+        top, bottom = top // 2, bottom // 2
+    if not top:
+        return '{0}"'.format(whole)
+    if not whole:
+        return '{0}/{1}"'.format(top, bottom)
+    return '{0} {1}/{2}"'.format(whole, top, bottom)
+
+
+def size_text(mm, imperial):
+    """A size in mm, written in the project's unit: 24" or 609.6 mm."""
+    if imperial:
+        return inch_text(mm)
+    return number_text(mm, 2) + " mm"
+
+
+def least_text(mm, imperial):
+    """The same, for the least a size may be. Rounded up, to 1/16" or
+    0.01 mm, so that the size in the message is accepted when it is
+    typed. (The tiny 0.0001 keeps 39.1 at 39.1.)"""
+    if imperial:
+        step = units.MM_PER_INCH / 16
+    else:
+        step = 0.01
+    return size_text(math.ceil(mm / step - 0.0001) * step, imperial)
+
+
+def most_text(mm, imperial):
+    """The same, for the most a size may be. Rounded down, to a whole
+    inch or mm."""
+    if imperial:
+        step = units.MM_PER_INCH
+    else:
+        step = 1.0
+    return size_text(math.floor(mm / step + 0.0001) * step, imperial)
 
 
 # ---------------------------------------------------------------- checking
 
 class BaseCabinet(object):
     """A base cabinet whose sizes have been checked.
-    'sizes' is {family parameter: mm}, and 'shelf_count' a whole number."""
+    'sizes' is {family parameter: mm}, and 'shelf_count' a whole number.
+    'imperial' only decides how its type name is written."""
 
-    def __init__(self, sizes, shelf_count):
+    def __init__(self, sizes, shelf_count, imperial):
         self.sizes = sizes
         self.shelf_count = shelf_count
+        self.imperial = imperial
 
     def type_name(self):
-        """The name of its type in Revit, such as "W600 H870 D560 S1".
-        S is the number of shelves."""
-        return "W{0} H{1} D{2} S{3}".format(mm_text(self.sizes[WIDTH]),
-                                            mm_text(self.sizes[HEIGHT]),
-                                            mm_text(self.sizes[DEPTH]),
+        """The name of its type in Revit: "W600 H870 D560 S1", or
+        W24" H34 1/2" D24" S1 in an imperial project. S is the number of
+        shelves."""
+        texts = []
+        for parameter in (WIDTH, HEIGHT, DEPTH):
+            mm = self.sizes[parameter]
+            if self.imperial:
+                texts.append(inch_text(mm))
+            else:
+                texts.append(number_text(mm, 1))
+        return "W{0} H{1} D{2} S{3}".format(texts[0], texts[1], texts[2],
                                             self.shelf_count)
 
 
-def check(texts):
+def check(texts, imperial):
     """Check what was typed in the window.
 
     'texts' is {box name: text} for every box in FIELDS, and for the
@@ -321,14 +396,21 @@ def check(texts):
     Returns (cabinet, None) when every size is fine, or
     (None, (box name, message)) for the first size that is not."""
     sizes = dict(FIXED)
-    for key, parameter, _start in FIELDS:
-        mm = read_size(texts.get(key, ""))
+    if imperial:
+        example = '24, 34 1/2 or 600 mm'
+    else:
+        example = '600, 18.5 or 24"'
+    for key, parameter, _metric, _imperial in FIELDS:
+        mm = read_size(texts.get(key, ""), imperial)
         if mm is None:
-            return None, (key, "{0} must be a size such as 600 (mm), "
-                               "24\" or 3/4\".".format(parameter))
+            return None, (key, "{0} must be a size such as {1}."
+                               .format(parameter, example))
         if mm < MIN_MM:
-            return None, (key, "{0} must be at least {1} mm."
-                               .format(parameter, mm_text(MIN_MM)))
+            return None, (key, "{0} must be at least {1}."
+                               .format(parameter, least_text(MIN_MM, imperial)))
+        if mm > MAX_MM:
+            return None, (key, "{0} can be at most {1}."
+                               .format(parameter, most_text(MAX_MM, imperial)))
         sizes[parameter] = mm
 
     # The panels must fit inside the cabinet with some room left over:
@@ -346,23 +428,21 @@ def check(texts):
     ]
     for key, parameter, needed, what in fits:
         least = needed + MIN_MM
-        if sizes[parameter] < least:
-            # Round up to 0.01 mm, so the size in the message is accepted
-            # when it is typed. (The tiny 0.0001 keeps 39.1 at 39.1.)
-            least = math.ceil(least * 100 - 0.0001) / 100
-            return None, (key, "{0} must be at least {1} mm, to fit {2}."
-                               .format(parameter, mm_text(least, 2), what))
+        if sizes[parameter] < least - SAME_MM:
+            return None, (key, "{0} must be at least {1}, to fit {2}."
+                               .format(parameter, least_text(least, imperial),
+                                       what))
 
     shelf_count = read_count(texts.get("shelf_count", ""))
     if shelf_count is None:
         return None, ("shelf_count", "{0} must be a whole number from 0 to {1}."
                                      .format(SHELF_COUNT, MAX_SHELVES))
-    if shelf_opening(sizes, shelf_count) < MIN_MM:
-        # Find the highest number that does fit, to say it. 0 always
-        # does, because the height was checked above.
-        most = shelf_count
-        while shelf_opening(sizes, most) < MIN_MM:
-            most = most - 1
+    # Find the highest number that fits. 0 always does, because the height
+    # was checked above.
+    most = shelf_count
+    while most > 0 and shelf_opening(sizes, most) < MIN_MM:
+        most = most - 1
+    if most < shelf_count:
         return None, ("shelf_count", "{0} can be at most {1} at this height."
                                      .format(SHELF_COUNT, most))
-    return BaseCabinet(sizes, shelf_count), None
+    return BaseCabinet(sizes, shelf_count, imperial), None

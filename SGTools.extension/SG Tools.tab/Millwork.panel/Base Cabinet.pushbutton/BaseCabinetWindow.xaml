@@ -31,11 +31,13 @@
             </Border>
 
             <StackPanel Margin="16,14,16,18">
-                <TextBlock Text="Type sizes as 600 for mm, or 24&quot; for inches:"/>
+                <!-- Says what a plain number means in this project: mm or
+                     inches. script.py writes it. -->
+                <TextBlock x:Name="units_tb" TextWrapping="Wrap"/>
 
                 <!-- One row per size: its name, the box to type in, and the
-                     size the tool understood, in mm. The last row is the
-                     number of shelves. script.py fills the boxes and
+                     size the tool understood, in the project's unit. The last
+                     row is the number of shelves. script.py fills the boxes and
                      writes the texts beside them. -->
                 <Grid Margin="0,8,0,0">
                     <Grid.Resources>
@@ -68,32 +70,32 @@
                     <TextBlock Grid.Row="0" Text="Width" Style="{StaticResource FieldName}"/>
                     <TextBox Grid.Row="0" Grid.Column="1" x:Name="width_tb"
                              Style="{StaticResource SG.TextBox}" Margin="0,4" TextAlignment="Right" TextChanged="field_changed"/>
-                    <TextBlock Grid.Row="0" Grid.Column="2" x:Name="width_mm" Style="{StaticResource Understood}"/>
+                    <TextBlock Grid.Row="0" Grid.Column="2" x:Name="width_size" Style="{StaticResource Understood}"/>
 
                     <TextBlock Grid.Row="1" Text="Height" Style="{StaticResource FieldName}"/>
                     <TextBox Grid.Row="1" Grid.Column="1" x:Name="height_tb"
                              Style="{StaticResource SG.TextBox}" Margin="0,4" TextAlignment="Right" TextChanged="field_changed"/>
-                    <TextBlock Grid.Row="1" Grid.Column="2" x:Name="height_mm" Style="{StaticResource Understood}"/>
+                    <TextBlock Grid.Row="1" Grid.Column="2" x:Name="height_size" Style="{StaticResource Understood}"/>
 
                     <TextBlock Grid.Row="2" Text="Depth" Style="{StaticResource FieldName}"/>
                     <TextBox Grid.Row="2" Grid.Column="1" x:Name="depth_tb"
                              Style="{StaticResource SG.TextBox}" Margin="0,4" TextAlignment="Right" TextChanged="field_changed"/>
-                    <TextBlock Grid.Row="2" Grid.Column="2" x:Name="depth_mm" Style="{StaticResource Understood}"/>
+                    <TextBlock Grid.Row="2" Grid.Column="2" x:Name="depth_size" Style="{StaticResource Understood}"/>
 
                     <TextBlock Grid.Row="3" Text="Toe kick height" Style="{StaticResource FieldName}"/>
                     <TextBox Grid.Row="3" Grid.Column="1" x:Name="toe_kick_height_tb"
                              Style="{StaticResource SG.TextBox}" Margin="0,4" TextAlignment="Right" TextChanged="field_changed"/>
-                    <TextBlock Grid.Row="3" Grid.Column="2" x:Name="toe_kick_height_mm" Style="{StaticResource Understood}"/>
+                    <TextBlock Grid.Row="3" Grid.Column="2" x:Name="toe_kick_height_size" Style="{StaticResource Understood}"/>
 
                     <TextBlock Grid.Row="4" Text="Toe kick setback" Style="{StaticResource FieldName}"/>
                     <TextBox Grid.Row="4" Grid.Column="1" x:Name="toe_kick_setback_tb"
                              Style="{StaticResource SG.TextBox}" Margin="0,4" TextAlignment="Right" TextChanged="field_changed"/>
-                    <TextBlock Grid.Row="4" Grid.Column="2" x:Name="toe_kick_setback_mm" Style="{StaticResource Understood}"/>
+                    <TextBlock Grid.Row="4" Grid.Column="2" x:Name="toe_kick_setback_size" Style="{StaticResource Understood}"/>
 
                     <TextBlock Grid.Row="5" Text="Panel thickness" Style="{StaticResource FieldName}"/>
                     <TextBox Grid.Row="5" Grid.Column="1" x:Name="panel_thickness_tb"
                              Style="{StaticResource SG.TextBox}" Margin="0,4" TextAlignment="Right" TextChanged="field_changed"/>
-                    <TextBlock Grid.Row="5" Grid.Column="2" x:Name="panel_thickness_mm" Style="{StaticResource Understood}"/>
+                    <TextBlock Grid.Row="5" Grid.Column="2" x:Name="panel_thickness_size" Style="{StaticResource Understood}"/>
 
                     <!-- A count, not a size, so it has its own TextChanged.
                          script.py writes "0 to 5" beside it. -->

@@ -4,16 +4,28 @@
 
 The start of a set of tools for custom millwork families. It has one button, **Base Cabinet**, which makes a base cabinet from separate panels, with 0 to 5 shelves. The sizes and the number of shelves can be changed later in Revit, and the panels follow.
 
-**Status:** version 0.3, tested in Revit 2024 and 2027. Written to be compatible with 2025 and 2026.
+**Status:** version 0.4, tested in Revit 2027. Version 0.3 was tested in Revit 2024 and 2027. Written to be compatible with 2024 to 2027.
 
-**Planned next:** sizes in the project's own units and a visible save folder, then doors, then a cut list.
+**Planned next:** a visible save folder and reusing the saved family file, then doors, then a cut list.
 
 ## What the Base Cabinet button does
 
-1. A window asks for six sizes: Width (600), Height (870), Depth (560), Toe kick height (100), Toe kick setback (50) and Panel thickness (3/4"). It also asks for the Shelf count (1), a whole number from 0 to 5. The values in brackets are the starting ones. A plain number is mm. A `"` or `'` mark or a fraction means inches. The size it understood is shown beside each box, in mm.
-2. When you click **Create**, the sizes are checked. If one is wrong, or the panels or shelves would not fit, a red message says which and why, and the window stays open.
+1. A window asks for six sizes and the number of shelves, 0 to 5. It starts with these:
+
+   | | Metric project | Imperial project |
+   | --- | --- | --- |
+   | Width | 600 mm | 24" |
+   | Height | 870 mm | 34 1/2" |
+   | Depth | 560 mm | 24" |
+   | Toe kick height | 100 mm | 4" |
+   | Toe kick setback | 50 mm | 3" |
+   | Panel thickness | 20 mm | 3/4" |
+   | Shelf count | 1 | 1 |
+
+   A plain number is in the project's unit: mm in a metric project, inches in an imperial one. The line at the top of the window says which. `600 mm`, `24"`, `2'` and `3/4` mean the same in every project. The size it understood is shown beside each box.
+2. When you click **Create**, the sizes are checked. If one is wrong, or the panels or shelves would not fit, a red message says which and why, and the window stays open. No size can be larger than 3000 mm (118"), which catches 600 typed in an imperial project.
 3. If the project has no **Base Cabinet** family yet, it is made from Revit's **Metric Casework** template, saved as `Base Cabinet.rfa` in your millwork folder, and loaded. You pick that folder the first time. After that it is remembered.
-4. Your size becomes a type of that family, such as `W600 H870 D560 S1`. S is the number of shelves.
+4. Your size becomes a type of that family, such as `W600 H870 D560 S1`. S is the number of shelves. In an imperial project it is `W24" H34 1/2" D24" S1`.
 5. You click in the plan to place cabinets, as many as you like, and press Esc to finish.
 
 It asks before it replaces a family file that is already in the folder, replaces a "Base Cabinet" family that it did not make, or changes a type that has other sizes.
@@ -24,17 +36,17 @@ If the project has a family made by version 0.2, before there were shelves, it o
 
 ## How the cabinet is built
 
-With the starting sizes, in mm:
+With the starting sizes of a metric project, in mm:
 
 | Panel | Pieces | Size | Where |
 | --- | --- | --- | --- |
-| Side | 2 | 770 x 553.65 x 19.05 | on the toe kick, left and right |
-| Bottom | 1 | 561.9 x 553.65 x 19.05 | between the sides |
-| Top rail | 2 | 561.9 x 101.6 x 19.05 | flat, between the sides, at the front and the back |
+| Side | 2 | 770 x 553.65 x 20 | on the toe kick, left and right |
+| Bottom | 1 | 560 x 553.65 x 20 | between the sides |
+| Top rail | 2 | 560 x 101.6 x 20 | flat, between the sides, at the front and the back |
 | Back | 1 | 770 x 600 x 6.35 | behind the sides, covering them |
-| Toe kick front and back | 2 | 600 x 100 x 19.05 | full width. The front one is set back |
-| Shelf | 0 to 5 | 558.725 x 528.25 x 19.05 | between the sides, against the back |
-| Toe kick end | 2 | 471.9 x 100 x 19.05 | between the toe kick front and back |
+| Toe kick front and back | 2 | 600 x 100 x 20 | full width. The front one is set back |
+| Shelf | 0 to 5 | 556.825 x 528.25 x 20 | between the sides, against the back |
+| Toe kick end | 2 | 470 x 100 x 20 | between the toe kick front and back |
 
 Seen from the side:
 
@@ -59,7 +71,7 @@ Seen from the side:
 - Depth includes the back panel. Doors, when they come, will stand in front of it.
 - The panels meet in plain butt joints. There are no grooves, edge banding or hardware.
 - The shelves are evenly spaced between the bottom and the top rails. They stop 1" behind the front edge of the sides, and are 1/16" short of each side so that they can slide in.
-- The back (1/4"), the width of the top rails (4"), the shelf setback (1") and the shelf side gap (1/16") are not in the window. Change them in Edit Type.
+- The back (1/4"), the width of the top rails (4"), the shelf setback (1") and the shelf side gap (1/16") are not in the window. They are the same in every project. Change them in Edit Type.
 
 ## Changing a size later
 
@@ -84,14 +96,14 @@ pyRevit remembers two settings for the button: `family_folder`, and `casework_te
 
 ## Test checklist
 
-Use a test project. After getting a new version, click **pyRevit > Reload** first.
+Use a metric test project, and an imperial one for steps 15 to 17. After getting a new version, click **pyRevit > Reload** first.
 
 1. Run the button in a floor plan, click Create with the starting sizes, pick a folder, and place two cabinets. The click point should be the middle of the back edge.
 2. In a 3D view, count ten panels and one shelf. The box is open at the front and the top, and stands on the toe kick.
 3. In Edit Type, change Shelf Count to 3, Width to 900 and Panel Thickness to 30. The panels should follow, and the three shelves should have equal gaps.
 4. Run the button again with the starting sizes and click Create. It should ask before changing the type. Yes puts the sizes and the one shelf back. No stops the tool.
 5. Run it with Shelf count `0`, and again with Width `36"` and Shelf count `5`. Each should add a type, with no question about the folder.
-6. Type `24` in Width and click Create. A red message should say that the width must be at least 42.28 mm. Typing should hide it.
+6. Type `24` in Width and click Create. A red message should say that the width must be at least 44.18 mm. Typing should hide it.
 7. Type `6` in Shelf count and click Create. A red message should say it must be a whole number from 0 to 5.
 8. In a project that has a family from version 0.2, run the button. It should offer to update it. After Yes, the cabinets already placed should look the same.
 9. Type `abc` in a size box. The size beside it should turn into `?`.
@@ -100,8 +112,11 @@ Use a test project. After getting a new version, click **pyRevit > Reload** firs
 12. Run it on a sheet. It should say that the cabinet can't be placed in this view.
 13. Run it with a family open in the family editor. It should say "Open a project first, then run this tool."
 14. Click Edit Family on a cabinet. The planes should have names and labelled dimensions. Close it without saving.
+15. In an imperial project, run the button. The line at the top should say "Imperial project", and the boxes should start at 24 x 34 1/2 x 24. Click Create. The type should be called `W24" H34 1/2" D24" S1`.
+16. There, type `600` in Width and click Create. A red message should say that the width can be at most 118".
+17. There, type `600 mm` in Width. The text beside it should say 23.622".
 
-With version 0.3, steps 1 to 5 were done in Revit 2024 and 2027, with fewer size changes than listed, and steps 7 and 8 in Revit 2024. The others were not reported.
+With version 0.4, steps 1, 15, 16 and 17 were done in Revit 2027, with other shelf counts than the starting one. Version 0.4 has not been clicked through in Revit 2024 yet. The other steps were last done with version 0.3 or not reported.
 
 ## If it fails
 
