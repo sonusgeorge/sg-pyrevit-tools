@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """The Revit side of the Millwork tools: finding the family template,
 building the cabinet family, checking a saved family file, loading it
-into the project, and giving it a type for each size.
+into the project, giving it a type for each size, and reading the placed
+cabinets for the cut list.
 
 What the cabinet is made of comes from cabinet.py (its PLANES, PANELS,
 SHELVES, DOORS and FORMULAS lists). This file only turns those lists into Revit
@@ -628,3 +629,62 @@ def place(uidoc, symbol):
     except OperationCanceledException:
         # Esc ends placing. That is the normal way to finish, not an error.
         pass
+
+
+# ---------------------------------------------------------------- the cut list
+
+def find_cabinets(doc, ids=None):
+    """The placed Base Cabinets: the ones among these element ids, or
+    every one in the project when no ids are given. Nothing is found if
+    somebody else's family has that name."""
+    family = find_family(doc, cabinet.FAMILY_NAME)
+    if family is None or not is_our_cabinet(doc, family):
+        return []
+    if ids is None:
+        elements = DB.FilteredElementCollector(doc).OfClass(DB.FamilyInstance)
+    else:
+        elements = [doc.GetElement(id_) for id_ in ids]
+    return [element for element in elements
+            if isinstance(element, DB.FamilyInstance)
+            and element.Symbol.Family.Id == family.Id]
+
+
+def read_type(symbol):
+    """The sizes of a cabinet type in mm, as {family parameter: mm}, its
+    number of shelves and its number of doors.
+
+    A family from an earlier version of the tool has no doors, and maybe
+    no shelves. The parameters it does not have are read as 0."""
+    sizes = {}
+    for name in [cabinet.WIDTH, cabinet.HEIGHT, cabinet.DEPTH] + NEW_PARAMETERS:
+        parameter = symbol.LookupParameter(name)
+        sizes[name] = parameter.AsDouble() * MM_PER_FOOT if parameter else 0.0
+    counts = []
+    for name in COUNTS:
+        parameter = symbol.LookupParameter(name)
+        counts.append(parameter.AsInteger() if parameter else 0)
+    shelf_count, door_count = counts
+    return sizes, shelf_count, door_count
+
+
+def cut_lists(cabinets):
+    """The cut list of each type among these placed cabinets, the
+    narrowest type first: [(type name, how many cabinets, rows)]. The
+    rows are those of cabinet.cut_list, for all the cabinets of the
+    type together."""
+    how_many = {}  # {type id: how many cabinets}
+    symbols = {}   # {type id: the type}
+    for placed in cabinets:
+        symbol = placed.Symbol
+        symbols[symbol.Id] = symbol
+        how_many[symbol.Id] = how_many.get(symbol.Id, 0) + 1
+
+    lists = []
+    for id_, symbol in symbols.items():
+        sizes, shelf_count, door_count = read_type(symbol)
+        rows = cabinet.cut_list(sizes, shelf_count, door_count, how_many[id_])
+        name = revit.query.get_name(symbol)
+        order = (sizes[cabinet.WIDTH], sizes[cabinet.HEIGHT],
+                 sizes[cabinet.DEPTH], name)
+        lists.append((order, (name, how_many[id_], rows)))
+    return [cut for _order, cut in sorted(lists)]

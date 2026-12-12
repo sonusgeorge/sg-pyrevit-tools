@@ -2,11 +2,12 @@
 
 **Ribbon:** SG Tools tab, Millwork panel
 
-The start of a set of tools for custom millwork families. It has one button, **Base Cabinet**, which makes a base cabinet from separate panels, with 0 to 5 shelves and 0 to 2 doors. The sizes and the numbers of shelves and doors can be changed later in Revit, and the panels follow.
+The start of a set of tools for custom millwork families. It has two buttons:
 
-**Status:** version 0.6 (doors), tested in Revit 2024 and 2027. Written to be compatible with 2024 to 2027.
+- **Base Cabinet** makes a base cabinet from separate panels, with 0 to 5 shelves and 0 to 2 doors. The sizes and the numbers of shelves and doors can be changed later in Revit, and the panels follow.
+- **Cut List** lists the panels to cut for the cabinets in a project.
 
-**Planned next:** a cut list.
+**Status:** Base Cabinet is version 0.6 (doors), tested in Revit 2024 and 2027. Cut List is version 0.1, run in Revit 2024 and 2027. Both are written to be compatible with 2024 to 2027.
 
 ## What the Base Cabinet button does
 
@@ -105,18 +106,48 @@ All five shelves and both doors are always in the family. Shelf Count and Door C
 
 The type keeps its name when you change its sizes there, so rename it to match. Revit does not run this tool's checks in Edit Type: a size that can't work gives Revit's own error.
 
+## What the Cut List button does
+
+1. It lists the Base Cabinets you selected. If no Base Cabinet is selected, it lists every one in the project. It changes nothing in the model.
+2. pyRevit's output window opens with one table for each cabinet type. For two cabinets with the starting sizes of a metric project:
+
+   | Part | Pieces | Length (mm) | Width (mm) | Thickness (mm) |
+   | --- | ---: | ---: | ---: | ---: |
+   | Side | 4 | 770 | 553.65 | 20 |
+   | Bottom | 2 | 560 | 553.65 | 20 |
+   | Top rail | 4 | 560 | 101.6 | 20 |
+   | Back | 2 | 770 | 600 | 6.35 |
+   | Shelf | 2 | 556.83 | 528.25 | 20 |
+   | Door | 2 | 767 | 597 | 20 |
+   | Toe kick front/back | 4 | 600 | 100 | 20 |
+   | Toe kick end | 4 | 470 | 100 | 20 |
+
+3. It asks whether to save the list as a CSV file, which opens in Excel. The file has all the types in one table, with the cabinet type and the number of cabinets in the first two columns.
+
+Good to know:
+
+- Sizes are in mm in a metric project. In an imperial one they are in inches with fractions, such as `23 3/4"`. A size that is not a whole number of 1/32" is written in decimals, such as `23.622"`.
+- Pieces is for all the listed cabinets of that type together.
+- Length is always the longer side. It says nothing about the direction of the wood grain.
+- The sizes are read from each cabinet's type, so changes made in Edit Type are included. Shelves and doors that are not shown are left out.
+- Cabinets made by an earlier version are listed too.
+- The list is not a Revit schedule and does not update by itself. Run it again after a change.
+- If you select a Revit group, the cabinets inside it are not seen as selected. With nothing selected, cabinets in groups are listed, and so are those in every design option.
+- It does not cover edge banding, materials, saw cuts or fitting the parts onto sheets.
+
 ## How the code works
 
 | File | What it does |
 | --- | --- |
-| `lib/sgtools/cabinet.py` | The maths, in plain Python without Revit. It reads and checks the sizes. Five lists describe the cabinet: `PLANES`, where each reference plane is measured from another plane, `PANELS`, `SHELVES` and `DOORS`, where each one lies between six planes, and `FORMULAS`, which space the shelves and size the doors. |
-| `lib/sgtools/millworkrevit.py` | The Revit side. It turns the lists into parameters, formulas, reference planes, labelled dimensions and solids, and locks every face to its plane. It also saves, checks and loads the family file, and makes a type for each size. |
+| `lib/sgtools/cabinet.py` | The maths, in plain Python without Revit. It reads and checks the sizes. Five lists describe the cabinet: `PLANES`, where each reference plane is measured from another plane, `PANELS`, `SHELVES` and `DOORS`, where each one lies between six planes, and `FORMULAS`, which space the shelves and size the doors. `cut_list` works out the parts to cut from the same lists, and `CUT_PARTS` gives them their names. |
+| `lib/sgtools/millworkrevit.py` | The Revit side. It turns the lists into parameters, formulas, reference planes, labelled dimensions and solids, and locks every face to its plane. It also saves, checks and loads the family file, and makes a type for each size. For the cut list, it finds the placed cabinets and reads their types. |
 | `Base Cabinet.pushbutton/BaseCabinetWindow.xaml` | The layout of the window. |
 | `Base Cabinet.pushbutton/script.py` | The button. It shows the window, asks the questions, and calls the other files in order. |
+| `Cut List.pushbutton/script.py` | The button. It finds the cabinets, shows the tables and saves the CSV file. |
 
 A parameter moves a plane through its labelled dimension, and the plane moves the panels locked to it. This is the same as building the family by hand with reference planes, dimensions and the Align tool.
 
-pyRevit remembers these settings for the button: `family_folder`, `family_date_2027` (one for each Revit version: when the tool last saved or used the family file), and `casework_template` if you had to pick the template by hand.
+pyRevit remembers these settings for the Base Cabinet button: `family_folder`, `family_date_2027` (one for each Revit version: when the tool last saved or used the family file), and `casework_template` if you had to pick the template by hand.
 
 ## Test checklist
 
@@ -147,11 +178,24 @@ Use a metric test project, and an imperial one for steps 15 to 17. After getting
 
 22. Use a save folder that has a family file from version 0.5, and run the button in a new project. It should say that an earlier version made the file, without doors, and offer to make a new one.
 
-With version 0.6, these were done in Revit 2024 and 2027: updating a project from an earlier version (step 8), and placing cabinets with 0, 1 and 2 doors. Step 22 was done in Revit 2027, in the project of step 8. With version 0.5, steps 18 to 20 were done in Revit 2024 (in step 19 only Use it). In Revit 2027, making the family file and steps 11 and 21 were done. The other steps were last done with earlier versions.
+For Cut List:
+
+23. Select nothing and click Cut List. The window should say how many cabinets the project has, with one table for each type. Compare a few sizes with the cabinet. Click No. Only the window should stay.
+24. Select two cabinets of one type and click it. Only that type should be listed, with twice the pieces of one cabinet.
+25. Click Yes and save the file. A teal banner should say where it is. Open it in Excel: each size should be in its own column.
+26. Leave that file open in Excel, run it again and save over it. It should say that the file could not be saved.
+27. In Edit Type, change Shelf Count and Width, and run it again. The list should follow.
+28. Run it in an imperial project. The sizes should be in inches with fractions, such as `23 3/4"`.
+29. Run it in a project without base cabinets, and with a family open in the family editor. Each should give a message.
+
+With Cut List 0.1, the list was shown in Revit 2024 and 2027 (step 23), and saved in Revit 2027 (step 25). Steps 24 and 26 to 29 were only run in an automated test, with stand-ins for the clicks.
+
+With Base Cabinet 0.6, these were done in Revit 2024 and 2027: updating a project from an earlier version (step 8), and placing cabinets with 0, 1 and 2 doors. Step 22 was done in Revit 2027, in the project of step 8. With version 0.5, steps 18 to 20 were done in Revit 2024 (in step 19 only Use it). In Revit 2027, making the family file and steps 11 and 21 were done. The other steps were last done with earlier versions.
 
 ## If it fails
 
 - **The button is missing, or a module is not found:** reload pyRevit.
 - **"The Metric Casework template was not found":** check File > Options > File Locations > Default path for family template files.
 - **"The family could not be made":** click Show details. The usual cause is a save folder that can't be written to. Pick another one with Change.
+- **"The file could not be saved" (Cut List):** the old file is usually still open in Excel. Close it there and run the button again.
 - **"The family file is open in Revit":** save and close `Base Cabinet.rfa`, then run the button again.

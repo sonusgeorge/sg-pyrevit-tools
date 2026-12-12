@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""The maths of a base cabinet: reading its sizes, checking them, and
-where each panel goes.
+"""The maths of a base cabinet: reading its sizes, checking them, where
+each panel goes, and the cut list.
 
 Plain Python with no Revit, so it can be checked outside Revit and moved
 to C# later. Every size here is in millimetres. millworkrevit.py turns
@@ -16,7 +16,8 @@ The cabinet is described with five lists:
 - SHELVES and DOORS: the shelves and the doors, described like the panels.
 - FORMULAS: the sizes Revit works out itself, so that the shelves stay
   evenly spaced, and the doors fill the front, when a size changes.
-To move or add a panel, change the lists. Nothing else has to know.
+To move a panel, change the lists. Nothing else has to know. A new panel
+also needs a line in CUT_PARTS, the names for the cut list.
 
 Where the cabinet sits, measured from the point you place it by:
 - x runs across the width. The middle of the cabinet is x = 0.
@@ -321,6 +322,72 @@ def plane_positions(sizes, shelf_count, door_count):
     return positions
 
 
+# ---------------------------------------------------------------- the cut list
+
+# The parts of the cut list: (its name there, the direction it is thin
+# in, the panels it covers). Panels of the same size share a name, so
+# that they share a row.
+CUT_PARTS = [
+    ("Side", "x", ["Left Side", "Right Side"]),
+    ("Bottom", "z", ["Bottom"]),
+    ("Top rail", "z", ["Front Rail", "Back Rail"]),
+    ("Back", "y", ["Back Panel"]),
+    ("Shelf", "z", [shelf[0] for shelf in SHELVES]),
+    ("Door", "y", [door[0] for door in DOORS]),
+    ("Toe kick front/back", "y", ["Toe Kick Front", "Toe Kick Back"]),
+    ("Toe kick end", "x", ["Toe Kick Left End", "Toe Kick Right End"]),
+]
+
+
+def shown(count, most):
+    """The formula of Shelves Shown and Doors Shown, worked out here: a
+    count, kept between 0 and 'most'."""
+    return max(0, min(count, most))
+
+
+def same_size(size, other):
+    """True if two panels have the same length, width and thickness. Sums
+    of decimals can end a hair off, so this allows SAME_MM."""
+    return all(abs(a - b) < SAME_MM for a, b in zip(size, other))
+
+
+def cut_list(sizes, shelf_count, door_count, cabinets=1):
+    """The parts to cut for a number of cabinets of one type, as rows of
+    (part, pieces, length, width, thickness). The sizes are in mm, and
+    the length is the longer side. Hidden shelves and doors are left
+    out."""
+    shelf_count = shown(shelf_count, MAX_SHELVES)
+    door_count = shown(door_count, MAX_DOORS)
+    positions = plane_positions(sizes, shelf_count, door_count)
+
+    # How big each panel is along x, y and z: the distance between the
+    # two planes it lies between.
+    spans = {}
+    for panel in PANELS + SHELVES[:shelf_count] + DOORS[:door_count]:
+        spans[panel[0]] = dict(
+            (direction, positions[last] - positions[first])
+            for direction, (first, last) in zip("xyz", panel[1:]))
+
+    rows = []
+    for part, thin, names in CUT_PARTS:
+        sizes_found = []  # one (length, width, thickness) for each panel
+        for name in names:
+            if name not in spans:
+                continue  # a hidden shelf or door
+            span = dict(spans[name])
+            thickness = span.pop(thin)
+            width, length = sorted(span.values())
+            sizes_found.append((length, width, thickness))
+        # Panels of the same size share a row.
+        while sizes_found:
+            size = sizes_found[0]
+            others = [other for other in sizes_found if not same_size(size, other)]
+            pieces = len(sizes_found) - len(others)
+            rows.append((part, pieces * cabinets) + size)
+            sizes_found = others
+    return rows
+
+
 # ---------------------------------------------------------------- reading
 
 # A plain number, with or without "mm": 600, 600.5, 600 mm.
@@ -409,8 +476,16 @@ def size_text(mm, imperial):
     return number_text(mm, 2) + " mm"
 
 
+def cut_text(mm, imperial):
+    """A size for the cut list: 23 7/8" or 553.65. There is no "mm",
+    because the heading of the column says it."""
+    if imperial:
+        return inch_text(mm)
+    return number_text(mm, 2)
+
+
 def least_text(mm, imperial):
-    """The same, for the least a size may be. Rounded up, to 1/16" or
+    """Like size_text, for the least a size may be. Rounded up, to 1/16" or
     0.01 mm, so that the size in the message is accepted when it is
     typed. (The tiny 0.0001 keeps 39.1 at 39.1.)"""
     if imperial:
@@ -421,7 +496,7 @@ def least_text(mm, imperial):
 
 
 def most_text(mm, imperial):
-    """The same, for the most a size may be. Rounded down, to a whole
+    """Like size_text, for the most a size may be. Rounded down, to a whole
     inch or mm."""
     if imperial:
         step = units.MM_PER_INCH
