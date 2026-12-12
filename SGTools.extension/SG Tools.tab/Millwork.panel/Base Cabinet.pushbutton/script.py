@@ -30,8 +30,7 @@ Good to know:
   before it uses or replaces it.
 - Shift+click to make the family file again.
 ____________________________________________________________________
-Version 0.6 (December 2026). Tested in Revit 2024. Version 0.5,
-without doors, was also tested in 2027."""
+Version 0.6 (December 2026). Tested in Revit 2024 and 2027."""
 __title__ = "Base\nCabinet"
 __author__ = "Sonu George"
 
