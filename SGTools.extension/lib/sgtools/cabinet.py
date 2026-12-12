@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """The maths of a base cabinet: reading its sizes, checking them, where
-each panel goes, and the cut list.
+each panel goes, the cut list, and the shapes of the 3D picture.
 
 Plain Python with no Revit, so it can be checked outside Revit and moved
 to C# later. Every size here is in millimetres. millworkrevit.py turns
@@ -322,6 +322,26 @@ def plane_positions(sizes, shelf_count, door_count):
     return positions
 
 
+def shown(count, most):
+    """The formula of Shelves Shown and Doors Shown, worked out here: a
+    count, kept between 0 and 'most'."""
+    return max(0, min(count, most))
+
+
+def panel_boxes(sizes, shelf_count, door_count):
+    """Where each panel that shows begins and ends, in mm: {panel name:
+    [(left, right), (front, back), (bottom, top)]}. Hidden shelves and
+    doors are left out."""
+    shelf_count = shown(shelf_count, MAX_SHELVES)
+    door_count = shown(door_count, MAX_DOORS)
+    positions = plane_positions(sizes, shelf_count, door_count)
+    boxes = {}
+    for panel in PANELS + SHELVES[:shelf_count] + DOORS[:door_count]:
+        boxes[panel[0]] = [(positions[first], positions[last])
+                           for first, last in panel[1:]]
+    return boxes
+
+
 # ---------------------------------------------------------------- the cut list
 
 # The parts of the cut list: (its name there, the direction it is thin
@@ -339,12 +359,6 @@ CUT_PARTS = [
 ]
 
 
-def shown(count, most):
-    """The formula of Shelves Shown and Doors Shown, worked out here: a
-    count, kept between 0 and 'most'."""
-    return max(0, min(count, most))
-
-
 def same_size(size, other):
     """True if two panels have the same length, width and thickness. Sums
     of decimals can end a hair off, so this allows SAME_MM."""
@@ -356,17 +370,11 @@ def cut_list(sizes, shelf_count, door_count, cabinets=1):
     (part, pieces, length, width, thickness). The sizes are in mm, and
     the length is the longer side. Hidden shelves and doors are left
     out."""
-    shelf_count = shown(shelf_count, MAX_SHELVES)
-    door_count = shown(door_count, MAX_DOORS)
-    positions = plane_positions(sizes, shelf_count, door_count)
-
-    # How big each panel is along x, y and z: the distance between the
-    # two planes it lies between.
+    # How big each panel is along x, y and z.
     spans = {}
-    for panel in PANELS + SHELVES[:shelf_count] + DOORS[:door_count]:
-        spans[panel[0]] = dict(
-            (direction, positions[last] - positions[first])
-            for direction, (first, last) in zip("xyz", panel[1:]))
+    for name, box in panel_boxes(sizes, shelf_count, door_count).items():
+        spans[name] = dict((direction, last - first)
+                           for direction, (first, last) in zip("xyz", box))
 
     rows = []
     for part, thin, names in CUT_PARTS:
@@ -386,6 +394,71 @@ def cut_list(sizes, shelf_count, door_count, cabinets=1):
             rows.append((part, pieces * cabinets) + size)
             sizes_found = others
     return rows
+
+
+# ---------------------------------------------------------------- the 3D picture
+
+# From where you look at the cabinet, in degrees: how far you walked from
+# the front to its left side, and how far you look down on it.
+TURN = math.radians(30)
+TILT = math.radians(20)
+
+
+def on_picture(x, y, z):
+    """Where a point of the cabinet lands on the flat picture: (how far
+    to the right, how far down), in mm."""
+    right = x * math.cos(TURN) - y * math.sin(TURN)
+    back = x * math.sin(TURN) + y * math.cos(TURN)  # how far away it is
+    up = z * math.cos(TILT) + back * math.sin(TILT)
+    return right, -up
+
+
+def is_behind(box, other):
+    """True if 'box' can't hide any of 'other', because all of it is
+    further back, further to the right, or lower. (You look from the
+    front, the left and above.)"""
+    return (box[1][0] > other[1][1] - SAME_MM       # further back
+            or box[0][0] > other[0][1] - SAME_MM    # further to the right
+            or box[2][1] < other[2][0] + SAME_MM)   # lower
+
+
+def back_to_front(boxes):
+    """The names of the panels in the order to draw them. Each one is
+    drawn over the ones before it, so what is nearer hides what is
+    behind it."""
+    left_to_draw = sorted(boxes)
+    order = []
+    while left_to_draw:
+        for name in left_to_draw:
+            # It can be drawn now if it hides none of the others.
+            if all(is_behind(boxes[name], boxes[other])
+                   for other in left_to_draw if other != name):
+                break
+        order.append(name)
+        left_to_draw.remove(name)
+    return order
+
+
+def picture(sizes, shelf_count, door_count):
+    """The shapes of the 3D picture, in the order to draw them: a list of
+    (kind, side, corners). 'kind' is "panel" or "door", 'side' is "top",
+    "left" or "front", and 'corners' are four points from on_picture."""
+    boxes = panel_boxes(sizes, shelf_count, door_count)
+    door_names = [door[0] for door in DOORS]
+    shapes = []
+    for name in back_to_front(boxes):
+        (left, right), (front, back), (bottom, top) = boxes[name]
+        kind = "door" if name in door_names else "panel"
+        # Of the six sides of a panel you only see these three.
+        for side, corners in [
+                ("top", [(left, front, top), (right, front, top),
+                         (right, back, top), (left, back, top)]),
+                ("left", [(left, front, bottom), (left, back, bottom),
+                          (left, back, top), (left, front, top)]),
+                ("front", [(left, front, bottom), (right, front, bottom),
+                           (right, front, top), (left, front, top)])]:
+            shapes.append((kind, side, [on_picture(*corner) for corner in corners]))
+    return shapes
 
 
 # ---------------------------------------------------------------- reading

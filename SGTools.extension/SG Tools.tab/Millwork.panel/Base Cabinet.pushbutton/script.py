@@ -11,8 +11,8 @@ Count and Door Count later in Edit Type.
 ____________________________________________________________________
 How to use:
 1. Open a floor plan and click this button.
-2. Type the sizes and how many shelves and doors, and click
-   Create.
+2. Type the sizes and how many shelves and doors. The picture
+   shows the cabinet while you type. Click Create.
 3. The first time, pick the folder to save the family in. The
    Change button in the window picks another one.
 4. Click to place the cabinet. Press Esc when done.
@@ -20,6 +20,8 @@ ____________________________________________________________________
 Good to know:
 - A plain number is in the project's unit: mm in a metric project,
   inches in an imperial one. 600 mm, 24" and 3/4 work in both.
+- A pale picture means that something typed is not complete or
+  can't work. Create says what.
 - The cabinet is placed by the middle of its back edge.
 - The shelves are evenly spaced.
 - The doors stand in front of the box. Depth is the size without
@@ -30,7 +32,7 @@ Good to know:
   before it uses or replaces it.
 - Shift+click to make the family file again.
 ____________________________________________________________________
-Version 0.6 (December 2026). Tested in Revit 2024 and 2027."""
+Version 0.7 (December 2026). Tested in Revit 2024 and 2027."""
 __title__ = "Base\nCabinet"
 __author__ = "Sonu George"
 
@@ -48,6 +50,7 @@ from Autodesk.Revit.Exceptions import InvalidOperationException
 
 from sgtools import STYLES, cabinet, millworkrevit
 from sgtools.banner import PickBanner
+from sgtools.preview import Preview
 
 doc = revit.doc
 uidoc = revit.uidoc
@@ -112,6 +115,7 @@ class BaseCabinetWindow(forms.WPFWindow):
         forms.WPFWindow.__init__(self, "BaseCabinetWindow.xaml")
         self.result = None
         self.imperial = imperial
+        self.preview = None  # no picture yet, see redraw
 
         # The line at the top says what a plain number means.
         if imperial:
@@ -142,6 +146,26 @@ class BaseCabinetWindow(forms.WPFWindow):
             self.boxes[key].Text = start
             getattr(self, key + "_hint").Text = "0 to {0}".format(most)
         self.show_folder()
+
+        # Every box is filled now, so the cabinet can be drawn.
+        self.preview = Preview(self.preview_canvas)
+        self.redraw()
+
+    def typed(self):
+        """The text in every box: {box name: text}."""
+        return dict((key, box.Text) for key, box in self.boxes.items())
+
+    def redraw(self):
+        """Draw the cabinet with what is typed now. If that can't work,
+        or is only half typed, the last picture stays, but pale."""
+        if self.preview is None:
+            return  # the boxes are still being filled for the first time
+        result, problem = cabinet.check(self.typed(), self.imperial)
+        if problem is not None:
+            self.preview.fade()
+            return
+        self.preview.show(cabinet.picture(result.sizes, result.shelf_count,
+                                          result.door_count))
 
     def show_folder(self):
         """Write the save folder in the window: its last two names, with
@@ -178,16 +202,15 @@ class BaseCabinetWindow(forms.WPFWindow):
             beside.Text = "= " + cabinet.size_text(mm, self.imperial)
         # Hide the problem notice until Create is pressed again.
         self.notice.Visibility = Visibility.Collapsed
+        self.redraw()
 
     def count_changed(self, sender, args):
         """Runs when the number of shelves or doors changes."""
         self.notice.Visibility = Visibility.Collapsed
+        self.redraw()
 
     def create_clicked(self, sender, args):
-        texts = {}
-        for key, box in self.boxes.items():
-            texts[key] = box.Text
-        result, problem = cabinet.check(texts, self.imperial)
+        result, problem = cabinet.check(self.typed(), self.imperial)
         if problem is not None:
             # Say what is wrong in red, and put the cursor in that box.
             # The window stays open.

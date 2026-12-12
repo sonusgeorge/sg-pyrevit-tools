@@ -9,7 +9,7 @@
 
     <!-- The white card, the same as the other SG Tools windows.
          The margin leaves room for its shadow. -->
-    <Border Style="{StaticResource SG.WindowFrame}" Margin="24" Width="340"
+    <Border Style="{StaticResource SG.WindowFrame}" Margin="24"
             TextElement.FontFamily="{StaticResource SG.Font}"
             TextElement.FontSize="13"
             TextElement.Foreground="{StaticResource SG.Ink}">
@@ -30,7 +30,21 @@
                 </DockPanel>
             </Border>
 
-            <StackPanel Margin="16,14,16,18">
+            <!-- The picture of the cabinet, on the right. The Canvas is an
+                 empty area: preview.py draws in it, and fits the picture
+                 to this Width and Height. -->
+            <Border DockPanel.Dock="Right" Padding="16,14,16,16"
+                    Background="#FBFCFC" CornerRadius="0,0,9,0"
+                    BorderBrush="{StaticResource SG.Line}" BorderThickness="1,0,0,0">
+                <StackPanel>
+                    <TextBlock Text="3D preview" Foreground="{StaticResource SG.Muted}"/>
+                    <Canvas x:Name="preview_canvas" Width="290" Height="426"
+                            Margin="0,8,0,0"/>
+                </StackPanel>
+            </Border>
+
+            <!-- The sizes and the buttons, on the left -->
+            <StackPanel Margin="16,14,16,18" Width="306">
                 <!-- Says what a plain number means in this project: mm or
                      inches. script.py writes it. -->
                 <TextBlock x:Name="units_tb" TextWrapping="Wrap"/>

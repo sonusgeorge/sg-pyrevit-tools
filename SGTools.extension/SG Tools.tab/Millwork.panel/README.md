@@ -4,10 +4,10 @@
 
 The start of a set of tools for custom millwork families. It has two buttons:
 
-- **Base Cabinet** makes a base cabinet from separate panels, with 0 to 5 shelves and 0 to 2 doors. The sizes and the numbers of shelves and doors can be changed later in Revit, and the panels follow.
+- **Base Cabinet** makes a base cabinet from separate panels, with 0 to 5 shelves and 0 to 2 doors. The window shows a 3D preview of the cabinet while you type. The sizes and the numbers of shelves and doors can be changed later in Revit, and the panels follow.
 - **Cut List** lists the panels to cut for the cabinets in a project.
 
-**Status:** Base Cabinet is version 0.6 (doors), tested in Revit 2024 and 2027. Cut List is version 0.1, run in Revit 2024 and 2027. Both are written to be compatible with 2024 to 2027.
+**Status:** Base Cabinet is version 0.7 (3D preview), tested in Revit 2024 and 2027. Cut List is version 0.1, run in Revit 2024 and 2027. Both are written to be compatible with 2024 to 2027.
 
 ## What the Base Cabinet button does
 
@@ -25,6 +25,8 @@ The start of a set of tools for custom millwork families. It has two buttons:
    | Door count | 1 | 1 |
 
    A plain number is in the project's unit: mm in a metric project, inches in an imperial one. The line at the top of the window says which. `600 mm`, `24"`, `2'` and `3/4` mean the same in every project. The size it understood is shown beside each box.
+
+   A 3D picture on the right shows the cabinet and is drawn again while you type. The doors are see-through, so the shelves show behind them. The picture always fits its space, so a bigger cabinet is not drawn bigger: only its proportions change. While something typed is wrong or not complete, the last picture stays, but pale.
 2. When you click **Create**, the sizes are checked. If one is wrong, or the panels, shelves or doors would not fit, a red message says which and why, and the window stays open. No size can be larger than 3000 mm (118"), which catches 600 typed in an imperial project.
 3. If the project has no **Base Cabinet** family yet, it is loaded from the saved family file. If there is no such file yet, it is made from Revit's **Metric Casework** template first. See "The saved family file" below.
 4. Your size becomes a type of that family, such as `W600 H870 D560 S1 DR1`. S is the number of shelves and DR the number of doors. Without doors there is no DR. In an imperial project it is `W24" H34 1/2" D24" S1 DR1`.
@@ -139,10 +141,11 @@ Good to know:
 
 | File | What it does |
 | --- | --- |
-| `lib/sgtools/cabinet.py` | The maths, in plain Python without Revit. It reads and checks the sizes. Five lists describe the cabinet: `PLANES`, where each reference plane is measured from another plane, `PANELS`, `SHELVES` and `DOORS`, where each one lies between six planes, and `FORMULAS`, which space the shelves and size the doors. `cut_list` works out the parts to cut from the same lists, and `CUT_PARTS` gives them their names. |
+| `lib/sgtools/cabinet.py` | The maths, in plain Python without Revit. It reads and checks the sizes. Five lists describe the cabinet: `PLANES`, where each reference plane is measured from another plane, `PANELS`, `SHELVES` and `DOORS`, where each one lies between six planes, and `FORMULAS`, which space the shelves and size the doors. `cut_list` works out the parts to cut from the same lists, and `CUT_PARTS` gives them their names. `picture` works out the flat shapes of the 3D preview, also from the same lists, in the order to draw them: from back to front. |
+| `lib/sgtools/preview.py` | Draws the shapes in the window, scaled to fit. It knows nothing about cabinets, so other tools can use it. |
 | `lib/sgtools/millworkrevit.py` | The Revit side. It turns the lists into parameters, formulas, reference planes, labelled dimensions and solids, and locks every face to its plane. It also saves, checks and loads the family file, and makes a type for each size. For the cut list, it finds the placed cabinets and reads their types. |
 | `Base Cabinet.pushbutton/BaseCabinetWindow.xaml` | The layout of the window. |
-| `Base Cabinet.pushbutton/script.py` | The button. It shows the window, asks the questions, and calls the other files in order. |
+| `Base Cabinet.pushbutton/script.py` | The button. It shows the window, draws the preview again after each change, asks the questions, and calls the other files in order. |
 | `Cut List.pushbutton/script.py` | The button. It finds the cabinets, shows the tables and saves the CSV file. |
 
 A parameter moves a plane through its labelled dimension, and the plane moves the panels locked to it. This is the same as building the family by hand with reference planes, dimensions and the Align tool.
@@ -188,7 +191,17 @@ For Cut List:
 28. Run it in an imperial project. The sizes should be in inches with fractions, such as `23 3/4"`.
 29. Run it in a project without base cabinets, and with a family open in the family editor. Each should give a message.
 
-With Cut List 0.1, the list was shown in Revit 2024 and 2027 (step 23), and saved in Revit 2027 (step 25). Steps 24 and 26 to 29 were only run in an automated test, with stand-ins for the clicks.
+For the 3D preview in the Base Cabinet window:
+
+30. Open the window. The picture should show the cabinet with one shelf behind a see-through door.
+31. Change Width, Height, Depth and the toe kick sizes one by one. The picture should follow each change.
+32. Type `5` in Shelf count and `0` in Door count, then `2` in Door count. The shelves and doors should appear and disappear.
+33. Clear the Width box, or type `abc`. The picture should turn pale, without a red message. Type a good size: it should be normal again.
+34. Click Create and place the cabinet. In a 3D view from the front left, it should look like the picture.
+
+With Cut List 0.1, the list was shown in Revit 2024 and 2027 (step 23), and saved in Revit 2027 (step 25). Steps 24, 26, 28 and 29 were only run in an automated test, with stand-ins for the clicks. Step 27 has not been tried yet.
+
+With Base Cabinet 0.7, steps 30 to 34 were done in Revit 2024 and 2027.
 
 With Base Cabinet 0.6, these were done in Revit 2024 and 2027: updating a project from an earlier version (step 8), and placing cabinets with 0, 1 and 2 doors. Step 22 was done in Revit 2027, in the project of step 8. With version 0.5, steps 18 to 20 were done in Revit 2024 (in step 19 only Use it). In Revit 2027, making the family file and steps 11 and 21 were done. The other steps were last done with earlier versions.
 
