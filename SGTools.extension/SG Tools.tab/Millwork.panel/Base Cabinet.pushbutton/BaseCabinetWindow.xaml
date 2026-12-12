@@ -31,10 +31,11 @@
             </Border>
 
             <StackPanel Margin="16,14,16,18">
-                <TextBlock Text="Sizes of the cabinet, in mm:"/>
+                <TextBlock Text="Type sizes as 600 for mm, or 24&quot; for inches:"/>
 
-                <!-- One row per size: name, box to type in, mm.
-                     The boxes are filled with the defaults by script.py. -->
+                <!-- One row per size: its name, the box to type in, and the
+                     size the tool understood, in mm. script.py fills the
+                     boxes and writes the sizes beside them. -->
                 <Grid Margin="0,8,0,0">
                     <Grid.Resources>
                         <!-- Styles used only here -->
@@ -42,7 +43,7 @@
                             <Setter Property="VerticalAlignment" Value="Center"/>
                             <Setter Property="Margin" Value="0,0,12,0"/>
                         </Style>
-                        <Style x:Key="Unit" TargetType="TextBlock">
+                        <Style x:Key="Understood" TargetType="TextBlock">
                             <Setter Property="VerticalAlignment" Value="Center"/>
                             <Setter Property="Margin" Value="8,0,0,0"/>
                             <Setter Property="Foreground" Value="{StaticResource SG.Muted}"/>
@@ -51,9 +52,10 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="96"/>
-                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="84"/>
                     </Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
@@ -64,33 +66,38 @@
                     <TextBlock Grid.Row="0" Text="Width" Style="{StaticResource FieldName}"/>
                     <TextBox Grid.Row="0" Grid.Column="1" x:Name="width_tb"
                              Style="{StaticResource SG.TextBox}" Margin="0,4" TextAlignment="Right" TextChanged="field_changed"/>
-                    <TextBlock Grid.Row="0" Grid.Column="2" Text="mm" Style="{StaticResource Unit}"/>
+                    <TextBlock Grid.Row="0" Grid.Column="2" x:Name="width_mm" Style="{StaticResource Understood}"/>
 
                     <TextBlock Grid.Row="1" Text="Height" Style="{StaticResource FieldName}"/>
                     <TextBox Grid.Row="1" Grid.Column="1" x:Name="height_tb"
                              Style="{StaticResource SG.TextBox}" Margin="0,4" TextAlignment="Right" TextChanged="field_changed"/>
-                    <TextBlock Grid.Row="1" Grid.Column="2" Text="mm" Style="{StaticResource Unit}"/>
+                    <TextBlock Grid.Row="1" Grid.Column="2" x:Name="height_mm" Style="{StaticResource Understood}"/>
 
                     <TextBlock Grid.Row="2" Text="Depth" Style="{StaticResource FieldName}"/>
                     <TextBox Grid.Row="2" Grid.Column="1" x:Name="depth_tb"
                              Style="{StaticResource SG.TextBox}" Margin="0,4" TextAlignment="Right" TextChanged="field_changed"/>
-                    <TextBlock Grid.Row="2" Grid.Column="2" Text="mm" Style="{StaticResource Unit}"/>
+                    <TextBlock Grid.Row="2" Grid.Column="2" x:Name="depth_mm" Style="{StaticResource Understood}"/>
 
                     <TextBlock Grid.Row="3" Text="Toe kick height" Style="{StaticResource FieldName}"/>
                     <TextBox Grid.Row="3" Grid.Column="1" x:Name="toe_kick_height_tb"
                              Style="{StaticResource SG.TextBox}" Margin="0,4" TextAlignment="Right" TextChanged="field_changed"/>
-                    <TextBlock Grid.Row="3" Grid.Column="2" Text="mm" Style="{StaticResource Unit}"/>
+                    <TextBlock Grid.Row="3" Grid.Column="2" x:Name="toe_kick_height_mm" Style="{StaticResource Understood}"/>
 
                     <TextBlock Grid.Row="4" Text="Toe kick setback" Style="{StaticResource FieldName}"/>
                     <TextBox Grid.Row="4" Grid.Column="1" x:Name="toe_kick_setback_tb"
                              Style="{StaticResource SG.TextBox}" Margin="0,4" TextAlignment="Right" TextChanged="field_changed"/>
-                    <TextBlock Grid.Row="4" Grid.Column="2" Text="mm" Style="{StaticResource Unit}"/>
+                    <TextBlock Grid.Row="4" Grid.Column="2" x:Name="toe_kick_setback_mm" Style="{StaticResource Understood}"/>
+
+                    <TextBlock Grid.Row="5" Text="Panel thickness" Style="{StaticResource FieldName}"/>
+                    <TextBox Grid.Row="5" Grid.Column="1" x:Name="panel_thickness_tb"
+                             Style="{StaticResource SG.TextBox}" Margin="0,4" TextAlignment="Right" TextChanged="field_changed"/>
+                    <TextBlock Grid.Row="5" Grid.Column="2" x:Name="panel_thickness_mm" Style="{StaticResource Understood}"/>
                 </Grid>
 
                 <!-- A short note on the setback, in grey -->
                 <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" FontSize="12"
                            Foreground="{StaticResource SG.Muted}"
-                           Text="The setback is how far the toe kick sits back from the front."/>
+                           Text="Setback: how far the toe kick is from the front."/>
 
                 <!-- Problem notice: hidden until a size is wrong -->
                 <Border x:Name="notice" CornerRadius="6" Padding="10,8" Margin="0,12,0,0"
