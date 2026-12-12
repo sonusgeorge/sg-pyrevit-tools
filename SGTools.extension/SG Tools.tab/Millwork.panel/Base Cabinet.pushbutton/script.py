@@ -20,6 +20,9 @@ ____________________________________________________________________
 Good to know:
 - A plain number is in the project's unit: mm in a metric project,
   inches in an imperial one. 600 mm, 24" and 3/4 work in both.
+- Drag the picture to turn it and roll the wheel to zoom. Press the
+  wheel and drag to move it. Double-click goes back to the start.
+- The size you are typing is teal in the picture.
 - A pale picture means that something typed is not complete or
   can't work. Create says what.
 - The cabinet is placed by the middle of its back edge.
@@ -32,7 +35,7 @@ Good to know:
   before it uses or replaces it.
 - Shift+click to make the family file again.
 ____________________________________________________________________
-Version 0.7 (December 2026). Tested in Revit 2024 and 2027."""
+Version 0.8 (December 2026). Tested in Revit 2024 and 2027."""
 __title__ = "Base\nCabinet"
 __author__ = "Sonu George"
 
@@ -64,6 +67,10 @@ SHIFT_CLICK = EXEC_PARAMS.config_mode  # True when the button was Shift+clicked
 FOLDER_SETTING = "family_folder"
 DATE_SETTING = "family_date_" + app.VersionNumber
 TEMPLATE_SETTING = "casework_template"
+
+# The sizes that always show in the picture. The others only show while
+# you are in their box.
+ALWAYS_SHOWN = ("width", "height", "depth")
 
 
 # Every open Revit keeps its own copy of pyRevit's settings file, and
@@ -148,8 +155,10 @@ class BaseCabinetWindow(forms.WPFWindow):
         self.show_folder()
 
         # Every box is filled now, so the cabinet can be drawn.
-        self.preview = Preview(self.preview_canvas)
+        self.preview = Preview(self.preview_canvas, ALWAYS_SHOWN)
         self.redraw()
+        for box in self.boxes.values():
+            box.GotKeyboardFocus += self.box_entered
 
     def typed(self):
         """The text in every box: {box name: text}."""
@@ -164,8 +173,17 @@ class BaseCabinetWindow(forms.WPFWindow):
         if problem is not None:
             self.preview.fade()
             return
-        self.preview.show(cabinet.picture(result.sizes, result.shelf_count,
-                                          result.door_count))
+        self.preview.show(
+            cabinet.panel_boxes(result.sizes, result.shelf_count,
+                                result.door_count),
+            [door[0] for door in cabinet.DOORS],  # to see through
+            cabinet.dimensions(result))
+
+    def box_entered(self, sender, args):
+        """Runs when the cursor goes into a box. Its size becomes teal in
+        the picture: width_tb -> width. The shelf and door counts have no
+        dimension, so for them nothing is teal."""
+        self.preview.mark(sender.Name.replace("_tb", ""))
 
     def show_folder(self):
         """Write the save folder in the window: its last two names, with

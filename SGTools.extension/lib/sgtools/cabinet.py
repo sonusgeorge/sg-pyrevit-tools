@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """The maths of a base cabinet: reading its sizes, checking them, where
-each panel goes, the cut list, and the shapes of the 3D picture.
+each panel goes, the cut list, and the dimensions of the 3D picture.
 
 Plain Python with no Revit, so it can be checked outside Revit and moved
 to C# later. Every size here is in millimetres. millworkrevit.py turns
@@ -29,7 +29,7 @@ Where the cabinet sits, measured from the point you place it by:
 import math
 import re
 
-from sgtools import units
+from sgtools import boxview, units
 
 FAMILY_NAME = "Base Cabinet"
 
@@ -398,67 +398,40 @@ def cut_list(sizes, shelf_count, door_count, cabinets=1):
 
 # ---------------------------------------------------------------- the 3D picture
 
-# From where you look at the cabinet, in degrees: how far you walked from
-# the front to its left side, and how far you look down on it.
-TURN = math.radians(30)
-TILT = math.radians(20)
+def dimensions(base_cabinet):
+    """The dimensions for the 3D picture: a list of (name, place, edges,
+    text).
 
+    'name' is the name of the size in FIELDS. 'edges' are the edges it
+    can be drawn along, and 'place' is where on the picture it would like
+    to be: boxview.outer_edge picks the best edge with them. 'text' is
+    the size, in the unit of the project."""
+    sizes = base_cabinet.sizes
+    width = (-sizes[WIDTH] / 2.0, sizes[WIDTH] / 2.0)
+    depth = (-sizes[DEPTH], 0)
+    height = (0, sizes[HEIGHT])
+    toe_kick = (0, sizes[TOE_HEIGHT])
+    # From the front of the sides to the toe kick. It is measured along
+    # the same edges as the depth, so the two are always on one line.
+    setback = (-sizes[DEPTH], -sizes[DEPTH] + sizes[TOE_SETBACK])
 
-def on_picture(x, y, z):
-    """Where a point of the cabinet lands on the flat picture: (how far
-    to the right, how far down), in mm."""
-    right = x * math.cos(TURN) - y * math.sin(TURN)
-    back = x * math.sin(TURN) + y * math.cos(TURN)  # how far away it is
-    up = z * math.cos(TILT) + back * math.sin(TILT)
-    return right, -up
+    whole = [width, depth, height]  # without the doors
+    left_side = panel_boxes(sizes, 0, 0)["Left Side"]
 
-
-def is_behind(box, other):
-    """True if 'box' can't hide any of 'other', because all of it is
-    further back, further to the right, or lower. (You look from the
-    front, the left and above.)"""
-    return (box[1][0] > other[1][1] - SAME_MM       # further back
-            or box[0][0] > other[0][1] - SAME_MM    # further to the right
-            or box[2][1] < other[2][0] + SAME_MM)   # lower
-
-
-def back_to_front(boxes):
-    """The names of the panels in the order to draw them. Each one is
-    drawn over the ones before it, so what is nearer hides what is
-    behind it."""
-    left_to_draw = sorted(boxes)
-    order = []
-    while left_to_draw:
-        for name in left_to_draw:
-            # It can be drawn now if it hides none of the others.
-            if all(is_behind(boxes[name], boxes[other])
-                   for other in left_to_draw if other != name):
-                break
-        order.append(name)
-        left_to_draw.remove(name)
-    return order
-
-
-def picture(sizes, shelf_count, door_count):
-    """The shapes of the 3D picture, in the order to draw them: a list of
-    (kind, side, corners). 'kind' is "panel" or "door", 'side' is "top",
-    "left" or "front", and 'corners' are four points from on_picture."""
-    boxes = panel_boxes(sizes, shelf_count, door_count)
-    door_names = [door[0] for door in DOORS]
-    shapes = []
-    for name in back_to_front(boxes):
-        (left, right), (front, back), (bottom, top) = boxes[name]
-        kind = "door" if name in door_names else "panel"
-        # Of the six sides of a panel you only see these three.
-        for side, corners in [
-                ("top", [(left, front, top), (right, front, top),
-                         (right, back, top), (left, back, top)]),
-                ("left", [(left, front, bottom), (left, back, bottom),
-                          (left, back, top), (left, front, top)]),
-                ("front", [(left, front, bottom), (right, front, bottom),
-                           (right, front, top), (left, front, top)])]:
-            shapes.append((kind, side, [on_picture(*corner) for corner in corners]))
-    return shapes
+    found = []
+    # The numbers are the direction to measure in: x is 0, y is 1, z is 2.
+    for name, parameter, place, box, along in [
+            ("width", WIDTH, "bottom", whole, 0),
+            ("height", HEIGHT, "left", whole, 2),
+            ("depth", DEPTH, "bottom", whole, 1),
+            ("toe_kick_height", TOE_HEIGHT, "right",
+             [width, depth, toe_kick], 2),
+            ("toe_kick_setback", TOE_SETBACK, "bottom",
+             [width, setback, height], 1),
+            ("panel_thickness", PANEL, "top", left_side, 0)]:
+        found.append((name, place, boxview.edges(box, along),
+                      cut_text(sizes[parameter], base_cabinet.imperial)))
+    return found
 
 
 # ---------------------------------------------------------------- reading

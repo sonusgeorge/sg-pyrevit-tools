@@ -4,10 +4,10 @@
 
 The start of a set of tools for custom millwork families. It has two buttons:
 
-- **Base Cabinet** makes a base cabinet from separate panels, with 0 to 5 shelves and 0 to 2 doors. The window shows a 3D preview of the cabinet while you type. The sizes and the numbers of shelves and doors can be changed later in Revit, and the panels follow.
+- **Base Cabinet** makes a base cabinet from separate panels, with 0 to 5 shelves and 0 to 2 doors. The window shows a 3D preview of the cabinet with its dimensions while you type, and you can turn it and zoom in. The sizes and the numbers of shelves and doors can be changed later in Revit, and the panels follow.
 - **Cut List** lists the panels to cut for the cabinets in a project.
 
-**Status:** Base Cabinet is version 0.7 (3D preview), tested in Revit 2024 and 2027. Cut List is version 0.1, run in Revit 2024 and 2027. Both are written to be compatible with 2024 to 2027.
+**Status:** Base Cabinet is version 0.8 (turn, zoom and dimensions in the 3D preview), tested in Revit 2024 and 2027. Cut List is version 0.1, run in Revit 2024 and 2027. Both are written to be compatible with 2024 to 2027.
 
 ## What the Base Cabinet button does
 
@@ -27,6 +27,15 @@ The start of a set of tools for custom millwork families. It has two buttons:
    A plain number is in the project's unit: mm in a metric project, inches in an imperial one. The line at the top of the window says which. `600 mm`, `24"`, `2'` and `3/4` mean the same in every project. The size it understood is shown beside each box.
 
    A 3D picture on the right shows the cabinet and is drawn again while you type. The doors are see-through, so the shelves show behind them. The picture always fits its space, so a bigger cabinet is not drawn bigger: only its proportions change. While something typed is wrong or not complete, the last picture stays, but pale.
+
+   | Mouse | What it does in the picture |
+   | --- | --- |
+   | Drag | Turns the cabinet, all the way round, and from above and below |
+   | Wheel | Zooms in and out, at the mouse |
+   | Press the wheel and drag | Moves the picture |
+   | Double-click | Goes back to the start view |
+
+   Width, height and depth always show as dimensions. Toe kick height, toe kick setback and panel thickness show while the cursor is in their box. The size of the box you are in is teal. A dimension that you look at end-on is left out. Depth is the size without the doors.
 2. When you click **Create**, the sizes are checked. If one is wrong, or the panels, shelves or doors would not fit, a red message says which and why, and the window stays open. No size can be larger than 3000 mm (118"), which catches 600 typed in an imperial project.
 3. If the project has no **Base Cabinet** family yet, it is loaded from the saved family file. If there is no such file yet, it is made from Revit's **Metric Casework** template first. See "The saved family file" below.
 4. Your size becomes a type of that family, such as `W600 H870 D560 S1 DR1`. S is the number of shelves and DR the number of doors. Without doors there is no DR. In an imperial project it is `W24" H34 1/2" D24" S1 DR1`.
@@ -141,8 +150,9 @@ Good to know:
 
 | File | What it does |
 | --- | --- |
-| `lib/sgtools/cabinet.py` | The maths, in plain Python without Revit. It reads and checks the sizes. Five lists describe the cabinet: `PLANES`, where each reference plane is measured from another plane, `PANELS`, `SHELVES` and `DOORS`, where each one lies between six planes, and `FORMULAS`, which space the shelves and size the doors. `cut_list` works out the parts to cut from the same lists, and `CUT_PARTS` gives them their names. `picture` works out the flat shapes of the 3D preview, also from the same lists, in the order to draw them: from back to front. |
-| `lib/sgtools/preview.py` | Draws the shapes in the window, scaled to fit. It knows nothing about cabinets, so other tools can use it. |
+| `lib/sgtools/cabinet.py` | The maths, in plain Python without Revit. It reads and checks the sizes. Five lists describe the cabinet: `PLANES`, where each reference plane is measured from another plane, `PANELS`, `SHELVES` and `DOORS`, where each one lies between six planes, and `FORMULAS`, which space the shelves and size the doors. `cut_list` works out the parts to cut from the same lists, and `CUT_PARTS` gives them their names. `dimensions` says which dimensions the 3D preview has, and along which edges of the cabinet they can be drawn. |
+| `lib/sgtools/boxview.py` | The maths of looking at boxes from any side, in plain Python: where a point lands on the picture, which panel to draw first, so that the nearer ones cover the others, and where a dimension is never in front of the cabinet. |
+| `lib/sgtools/preview.py` | Draws the boxes and dimensions in the window, and turns, zooms and moves them with the mouse. It knows nothing about cabinets, so other tools can use it. |
 | `lib/sgtools/millworkrevit.py` | The Revit side. It turns the lists into parameters, formulas, reference planes, labelled dimensions and solids, and locks every face to its plane. It also saves, checks and loads the family file, and makes a type for each size. For the cut list, it finds the placed cabinets and reads their types. |
 | `Base Cabinet.pushbutton/BaseCabinetWindow.xaml` | The layout of the window. |
 | `Base Cabinet.pushbutton/script.py` | The button. It shows the window, draws the preview again after each change, asks the questions, and calls the other files in order. |
@@ -198,10 +208,16 @@ For the 3D preview in the Base Cabinet window:
 32. Type `5` in Shelf count and `0` in Door count, then `2` in Door count. The shelves and doors should appear and disappear.
 33. Clear the Width box, or type `abc`. The picture should turn pale, without a red message. Type a good size: it should be normal again.
 34. Click Create and place the cabinet. In a 3D view from the front left, it should look like the picture.
+35. Drag the picture to the left and right, and up and down. The cabinet should turn smoothly, and the dimensions should stay beside it.
+36. Roll the wheel above a corner. That corner should stay under the mouse. Press the wheel and drag: the picture should move. Double-click: the start view should come back.
+37. Click in each size box. Its dimension should be teal. The toe kick and panel thickness ones should disappear again when you go to another box.
+38. Turn and zoom, then type another width. The view should stay as it is.
 
 With Cut List 0.1, the list was shown in Revit 2024 and 2027 (step 23), and saved in Revit 2027 (step 25). Steps 24, 26, 28 and 29 were only run in an automated test, with stand-ins for the clicks. Step 27 has not been tried yet.
 
 With Base Cabinet 0.7, steps 30 to 34 were done in Revit 2024 and 2027.
+
+With Base Cabinet 0.8, steps 34 to 38 were done in Revit 2024 and 2027.
 
 With Base Cabinet 0.6, these were done in Revit 2024 and 2027: updating a project from an earlier version (step 8), and placing cabinets with 0, 1 and 2 doors. Step 22 was done in Revit 2027, in the project of step 8. With version 0.5, steps 18 to 20 were done in Revit 2024 (in step 19 only Use it). In Revit 2027, making the family file and steps 11 and 21 were done. The other steps were last done with earlier versions.
 
