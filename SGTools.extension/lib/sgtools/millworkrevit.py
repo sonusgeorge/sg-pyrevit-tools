@@ -636,14 +636,26 @@ def place(uidoc, symbol):
 def find_cabinets(doc, ids=None):
     """The placed Base Cabinets: the ones among these element ids, or
     every one in the project when no ids are given. Nothing is found if
-    somebody else's family has that name."""
+    somebody else's family has that name.
+
+    Once a cabinet has a sheet, it is in an assembly, and a click on it
+    selects the assembly. So this also looks inside assemblies."""
     family = find_family(doc, cabinet.FAMILY_NAME)
     if family is None or not is_our_cabinet(doc, family):
         return []
     if ids is None:
         elements = DB.FilteredElementCollector(doc).OfClass(DB.FamilyInstance)
     else:
-        elements = [doc.GetElement(id_) for id_ in ids]
+        # A set holds each id once. An assembly and the cabinet inside it
+        # can both be selected, and that is still one cabinet.
+        wanted = set()
+        for id_ in ids:
+            element = doc.GetElement(id_)
+            if isinstance(element, DB.AssemblyInstance):
+                wanted.update(element.GetMemberIds())
+            else:
+                wanted.add(id_)
+        elements = [doc.GetElement(id_) for id_ in wanted]
     return [element for element in elements
             if isinstance(element, DB.FamilyInstance)
             and element.Symbol.Family.Id == family.Id]

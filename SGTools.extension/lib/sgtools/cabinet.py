@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """The maths of a base cabinet: reading its sizes, checking them, where
-each panel goes, the cut list, and the dimensions of the 3D picture.
+each panel goes, the cut list, and the dimensions of the 3D picture and
+of the cabinet sheet, with its labels.
 
 Plain Python with no Revit, so it can be checked outside Revit and moved
 to C# later. Every size here is in millimetres. millworkrevit.py turns
@@ -431,6 +432,127 @@ def dimensions(base_cabinet):
             ("panel_thickness", PANEL, "top", left_side, 0)]:
         found.append((name, place, boxview.edges(box, along),
                       cut_text(sizes[parameter], base_cabinet.imperial)))
+    return found
+
+
+# ---------------------------------------------------------------- the sheet
+
+# The views on a cabinet sheet that get dimensions. The 3D view has none.
+FRONT_VIEW, SIDE_VIEW, PLAN_VIEW = "front", "side", "plan"
+
+
+def outside(sizes, shelf_count, door_count):
+    """The space the whole cabinet takes, doors included, in mm:
+    [(left, right), (front, back), (bottom, top)]."""
+    boxes = panel_boxes(sizes, shelf_count, door_count).values()
+    return [(min(box[along][0] for box in boxes),
+             max(box[along][1] for box in boxes)) for along in (0, 1, 2)]
+
+
+def sheet_dimensions(sizes, shelf_count, door_count):
+    """The dimension lines of a cabinet sheet: a list of (view, side, row,
+    planes, values).
+
+    'side' is the side of the cabinet the line is drawn on: "below",
+    "above", "left" or "right". 'row' is 1 for the line nearest to the
+    cabinet, 2 for the next one out. 'planes' are the planes the line
+    measures between, in order. 'values' are the sizes it should show, in
+    mm, one for each step from a plane to the next."""
+    shelf_count = shown(shelf_count, MAX_SHELVES)
+    door_count = shown(door_count, MAX_DOORS)
+
+    # The planes that depend on how many doors and shelves there are.
+    door_edges = []
+    for _name, sides, _depth, _height in DOORS[:door_count]:
+        door_edges += sides
+    door_face = ["Doors Front"] if door_count else []
+    shelf_bottoms = [shelf[3][0] for shelf in SHELVES[:shelf_count]]
+
+    # On each side of a view, the line nearest to the cabinet comes first.
+    lines = [
+        (FRONT_VIEW, "below", door_edges),
+        (FRONT_VIEW, "below", [LEFT, RIGHT]),
+        (FRONT_VIEW, "left", [FLOOR, "Box Bottom", TOP]),
+        (FRONT_VIEW, "left", [FLOOR, TOP]),
+        (SIDE_VIEW, "below", door_face + [FRONT, REAR]),
+        (SIDE_VIEW, "below", [FRONT, "Toe Kick Front"]),
+        (PLAN_VIEW, "above", [LEFT, RIGHT]),
+        (PLAN_VIEW, "left", [FRONT, REAR]),
+    ]
+    if shelf_count:
+        lines.append((SIDE_VIEW, "right",
+                      ["Box Bottom"] + shelf_bottoms + [TOP]))
+        # How deep a shelf is
+        lines.append((SIDE_VIEW, "above", ["Shelf Front", "Back Panel Front"]))
+
+    positions = plane_positions(sizes, shelf_count, door_count)
+    found = []
+    rows = {}  # {(view, side): how many lines it has so far}
+    for view, side, names in lines:
+        # Revit cannot dimension between two planes in the same place,
+        # such as both sides of a door gap of 0. Keep only one of them.
+        planes = []
+        for name in names:
+            if (not planes or
+                    positions[name] - positions[planes[-1]] > SAME_MM):
+                planes.append(name)
+        if len(planes) < 2:
+            continue  # nothing to measure, such as a cabinet without doors
+        row = rows.get((view, side), 0) + 1
+        rows[(view, side)] = row
+        values = [positions[second] - positions[first]
+                  for first, second in zip(planes, planes[1:])]
+        found.append((view, side, row, planes, values))
+    return found
+
+
+# The labels on the sheet: (view, side of the cabinet the text stands on,
+# text, the panels it can point at). It points at the first of them that
+# the cabinet has. So of the shelves only the lowest gets a label, and of
+# the doors the one nearest to the text.
+LABELS = [
+    (SIDE_VIEW, "left", "TOP RAIL", ["Front Rail"]),
+    (SIDE_VIEW, "left", "SHELF", ["Shelf 1"]),
+    (SIDE_VIEW, "left", "BOTTOM", ["Bottom"]),
+    (SIDE_VIEW, "left", "TOE KICK", ["Toe Kick Front"]),
+    (PLAN_VIEW, "right", "BACK", ["Back Panel"]),
+    (PLAN_VIEW, "right", "SIDE", ["Right Side"]),
+    (PLAN_VIEW, "right", "DOOR", ["Door 2", "Door 1"]),
+]
+
+
+def sheet_labels(sizes, shelf_count, door_count, imperial):
+    """The labels of a cabinet sheet: a list of (view, side, text, point).
+
+    'text' has two lines: the part, and its thickness in brackets, such
+    as SHELF and (20 MM THICK). 'point' is where the arrow ends, in mm:
+    (x, y, z). It is inside the panel: half
+    way up on the paper, and a quarter of the way in from the side the
+    text stands on. A part the cabinet does not have gets no label."""
+    boxes = panel_boxes(sizes, shelf_count, door_count)
+    thin_in = {}  # {panel name: the direction it is thin in}
+    for _part, thin, names in CUT_PARTS:
+        for name in names:
+            thin_in[name] = thin
+
+    found = []
+    for view, side, part, names in LABELS:
+        names = [name for name in names if name in boxes]
+        if not names:
+            continue
+        box = boxes[names[0]]
+        first, last = box["xyz".index(thin_in[names[0]])]
+        text = "{0}\n({1}{2} THICK)".format(
+            part, cut_text(last - first, imperial), "" if imperial else " MM")
+
+        point = [(start + end) / 2.0 for start, end in box]
+        # Left to right on the paper is y in the side section, from front
+        # to back, and x in the others.
+        across = 1 if view == SIDE_VIEW else 0
+        start, end = box[across]
+        quarter = (end - start) / 4.0
+        point[across] = start + quarter if side == "left" else end - quarter
+        found.append((view, side, text, tuple(point)))
     return found
 
 
