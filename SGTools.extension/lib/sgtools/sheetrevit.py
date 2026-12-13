@@ -1,18 +1,17 @@
 # -*- coding: utf-8 -*-
-"""Makes a sheet for one placed cabinet: the cabinet goes in a Revit
-Assembly, and the assembly gets four views, their dimensions and labels,
-and a sheet.
+"""Makes the sheets for one placed cabinet: the cabinet goes in a Revit
+Assembly, and the assembly gets six views, their dimensions and labels,
+and one or two sheets.
 
 An Assembly is a named group of elements that can have its own views and
-sheet. Those views show only the elements in it, so no walls and no
+sheets. Those views show only the elements in it, so no walls and no
 other cabinets.
 
-Which dimensions and labels there are, and what they should show, come from
-cabinet.py. The sizes here say whether they are mm of the cabinet or mm
-on paper.
+What is drawn, measured and written comes from cabinet.py. This file
+decides where it goes on the paper, and asks Revit to draw it. The sizes
+here say whether they are mm of the cabinet or mm on paper.
 """
 
-import math
 import re
 
 from pyrevit import DB, revit
@@ -26,19 +25,47 @@ from sgtools.millworkrevit import MM_PER_FOOT, feet
 METRIC_SCALES = [5, 10, 20, 25, 50]
 IMPERIAL_SCALES = [4, 8, 12, 16, 24, 48]
 
-# The fourth view. It has no dimensions, so cabinet.py does not know it.
-VIEW_3D = "3d"
-
 # The title under each view on the sheet.
 TITLES = {
     cabinet.FRONT_VIEW: "FRONT",
-    cabinet.SIDE_VIEW: "SIDE SECTION",
-    cabinet.PLAN_VIEW: "PLAN",
-    VIEW_3D: "3D VIEW",
+    cabinet.PLAN_VIEW: "PLAN (FROM ABOVE)",
+    cabinet.VIEW_3D: "3D VIEW",
+    cabinet.SECTION_A: "SECTION A (FRONT)",
+    cabinet.SECTION_B: "SECTION B (SIDE)",
+    cabinet.SECTION_C: "SECTION C (PLAN)",
 }
 
-# The order the views go on the sheet. Revit numbers them 1 to 4 in it.
-ORDER = [cabinet.FRONT_VIEW, cabinet.SIDE_VIEW, cabinet.PLAN_VIEW, VIEW_3D]
+# A title that only sheets from before version 0.6 have.
+OLD_TITLE = "SIDE SECTION"
+
+# How Revit has to look at the cabinet for each flat view.
+LOOKING = {
+    cabinet.FRONT_VIEW: DB.AssemblyDetailViewOrientation.ElevationFront,
+    cabinet.PLAN_VIEW: DB.AssemblyDetailViewOrientation.ElevationTop,
+    cabinet.SECTION_A: DB.AssemblyDetailViewOrientation.DetailSectionA,
+    cabinet.SECTION_B: DB.AssemblyDetailViewOrientation.DetailSectionB,
+    cabinet.SECTION_C: DB.AssemblyDetailViewOrientation.HorizontalDetail,
+}
+
+# Short names for the lists below, so that they look like the sheet.
+F, P, V = cabinet.FRONT_VIEW, cabinet.PLAN_VIEW, cabinet.VIEW_3D
+A, B, C = cabinet.SECTION_A, cabinet.SECTION_B, cabinet.SECTION_C
+
+# The ways to arrange the views on a sheet. Each one is a list of rows, the
+# top row first. The first that fits is used.
+VIEWS_SHEET = [[[F, V], [P, None]], [[F], [P], [V]], [[F, P, V]]]
+SECTIONS_SHEET = [[[A, B], [C, None]], [[A, B, C]], [[A], [C], [B]]]
+ONE_SHEET = [[[F, A, B], [P, C, V]], [[F, A], [P, C], [V, B]]]
+
+# The ways to share the views over sheets: all on one sheet, or on two.
+# With each sheet comes what is added to its name.
+SHARINGS = [
+    [(ONE_SHEET, "")],
+    [(VIEWS_SHEET, " - VIEWS"), (SECTIONS_SHEET, " - SECTIONS")],
+]
+
+# The order the views go on a sheet. Revit numbers them 1, 2, 3 in it.
+ORDER = [F, P, V, A, B, C]
 
 # How far the frame of a view lies outside the cabinet, in mm.
 FRAME = 15.0
@@ -59,9 +86,12 @@ LETTER = 2.5
 ROW = 8.0      # from the cabinet to the first dimension line, and so on
 TEXT = 5.0     # for the text of the line furthest out
 NOTE = 6.0     # for the line of notes at the bottom of the sheet
-ARROW = 10.0   # from the cabinet to the text of a label, for the arrow
-LEG = 3.0      # the level part of that arrow, next to the text
-BEYOND = 2.5   # how far the labels go on above and below the cabinet
+ARROW = 9.0    # from the cabinet to the text of a label, for the arrow
+LEG = 3.0      # the level part of an arrow that is not straight
+INSIDE = 4.0   # how far the arrow goes into its panel
+MARK = 2.5     # how far the line of a section sticks out of the cabinet
+MARK_TEXT = 4.5  # from the cabinet to the middle of the letter A, B or C
+MARK_ROOM = 6.0  # for that line and letter together
 
 # In mm on paper, for any letters:
 TITLE = 16.0   # for the title under a view
@@ -69,7 +99,12 @@ BUBBLE = 13.0  # for the round number, which sticks out to the left
 GAP = 8.0      # between two views, at least
 
 # How high one line of text is, with its space: this times the letters.
-LINE = 1.6
+LINE = 1.62
+
+# How a cut panel looks: a light grey (0 is black, 255 is white), and lines
+# of this weight (Revit has 1 to 16).
+CUT_GREY = 200
+CUT_WEIGHT = 4
 
 # How far the eye is from the cabinet in the 3D view, in feet. That view
 # has no perspective, so it makes no difference to the size.
@@ -139,13 +174,28 @@ def is_of_type(element, symbol):
             and element.Symbol.Id == symbol.Id)
 
 
-def find_sheet(doc, symbol):
-    """The sheet this cabinet type already has, or None."""
+def own_views(sheet):
+    """The views on a sheet that belong to the same assembly as the sheet.
+    Other views were added by the user."""
+    doc = sheet.Document
+    views = [doc.GetElement(view_id) for view_id in sheet.GetAllPlacedViews()]
+    return [view for view in views if view.AssociatedAssemblyInstanceId
+            == sheet.AssociatedAssemblyInstanceId]
+
+
+def find_sheets(doc, symbol):
+    """The sheets this cabinet type already has, in the order of their
+    numbers. Empty if it has none.
+
+    The user can give the assembly more sheets, such as one with only a
+    schedule. Those don't count, unless no sheet has a view."""
+    found = []
     for sheet in DB.FilteredElementCollector(doc).OfClass(DB.ViewSheet):
         assembly = doc.GetElement(sheet.AssociatedAssemblyInstanceId)
         if assembly and is_of_type(only_member(doc, assembly), symbol):
-            return sheet
-    return None
+            found.append(sheet)
+    found.sort(key=lambda sheet: sheet.SheetNumber)
+    return [sheet for sheet in found if own_views(sheet)] or found[:1]
 
 
 def cabinet_to_draw(doc, cabinets):
@@ -277,57 +327,205 @@ def free_area(sheet):
     return [side * MM_PER_FOOT for side in (left, bottom, right, top)]
 
 
-def layout(outside, room, scale):
-    """Where the four views go at this scale, in mm on paper. The front
-    stands above the plan, and the side section above the 3D view.
+class Cell(object):
+    """The paper that one view needs, in mm: the width and the height of
+    the cabinet, and the room on its four sides for dimensions, marks and
+    labels."""
 
-    'outside' is the space the cabinet takes, from cabinet.py. 'room' is
-    the paper needed next to it for the dimensions and the labels:
-    {(view, side): mm}. Returns (total width, total height, {view: (x, y)
-    of the middle of the cabinet}), measured from the bottom left corner
-    of the four views together."""
-    width, depth, height = [(last - first) / scale for first, last in outside]
+    def __init__(self, width, height):
+        self.width, self.height = width, height
+        self.room = {"left": 0.0, "right": 0.0, "above": 0.0, "below": 0.0}
 
-    def most(side, *views):
-        """The most paper one of these views needs on this side."""
-        return max(room.get((view, side), 0) for view in views)
+    def need(self, side, mm):
+        """Keep at least this much room on this side."""
+        self.room[side] = max(self.room[side], mm)
 
-    front, side, plan = (cabinet.FRONT_VIEW, cabinet.SIDE_VIEW,
-                         cabinet.PLAN_VIEW)
-    # The 3D view looks down from a corner, at half the scale.
-    corner = (width + depth) * math.sqrt(0.5) / 2
-    tall = height * math.sqrt(2.0 / 3) / 2 + corner * math.sqrt(1.0 / 3)
-
-    first_left = BUBBLE + most("left", front, plan)
-    first = first_left + width + most("right", front, plan)
-    second_left = BUBBLE + most("left", side)
-    second = max(second_left + depth + most("right", side), BUBBLE + corner)
-    upper_below = most("below", front, side) + TITLE
-    upper = upper_below + height + most("above", front, side)
-    lower_below = most("below", plan) + TITLE
-    lower = max(lower_below + depth + most("above", plan), TITLE + tall)
-
-    first_middle = first_left + width / 2
-    upper_middle = lower + GAP + upper_below + height / 2
-    return first + GAP + second, lower + GAP + upper, {
-        front: (first_middle, upper_middle),
-        plan: (first_middle, lower_below + depth / 2),
-        side: (first + GAP + second_left + depth / 2, upper_middle),
-        VIEW_3D: (first + GAP + (BUBBLE + second) / 2, TITLE + tall / 2),
-    }
+    def high(self):
+        """The whole height, with the title."""
+        return (TITLE + self.room["below"] + self.height
+                + self.room["above"])
 
 
-def choose_scale(outside, room_needed, area, scales):
-    """The first scale at which the four views fit in this area, with
-    their layout: (scale, layout, True). If none fits, the last one, with
-    False. 'room_needed' is a function that gives the room for the
-    dimensions and the labels at a scale."""
+def layout(rows, cells, area):
+    """Put the views of one sheet in rows and columns, like a table.
+
+    'rows' is one of the ways in VIEWS_SHEET and so on, 'cells' is {view:
+    Cell}, and 'area' is (left, bottom, right, top) on the sheet. Returns
+    (True if it fits, {view: (x, y) of the middle of the cabinet}).
+
+    In a column the cabinets start at the same left edge, and in a row they
+    stand on the same line. So the front stands right above the plan. The
+    3D view does not have to line up: if it is alone in its column, it goes
+    half way up the sheet."""
     left, bottom, right, top = area
-    for scale in scales:
-        placing = layout(outside, room_needed(scale), scale)
-        if placing[0] <= right - left and placing[1] <= top - bottom:
-            return scale, placing, True
-    return scale, placing, False
+    columns = [[view for view in column if view] for column in zip(*rows)]
+    alone = [column[0] for column in columns
+             if column == [cabinet.VIEW_3D] and len(rows) > 1]
+    rows = [[view for view in row if view and view not in alone]
+            for row in rows]
+    rows = [row for row in rows if row]
+
+    def most(side, views):
+        """The most room one of these views needs on this side."""
+        return max(cells[view].room[side] for view in views)
+
+    wides = [BUBBLE + most("left", column)
+             + max(cells[view].width + cells[view].room["right"]
+                   for view in column) for column in columns]
+    highs = [TITLE + most("below", row)
+             + max(cells[view].height + cells[view].room["above"]
+                   for view in row) for row in rows]
+
+    # The paper that is left over is shared out equally: before, between and
+    # after the views. If there is too little, the views stick out the same
+    # on both sides.
+    spare_across = (right - left) - sum(wides) - GAP * (len(wides) - 1)
+    spare_up = (top - bottom) - sum(highs) - GAP * (len(highs) - 1)
+    fits = (spare_across >= 0 and spare_up >= 0
+            and all(cells[view].high() <= top - bottom for view in alone))
+    across = max(spare_across, 0) / (len(wides) + 1)
+    up = max(spare_up, 0) / (len(highs) + 1)
+
+    middle_x, middle_y = {}, {}
+    x = left + across + min(spare_across, 0) / 2
+    for column, wide in zip(columns, wides):
+        for view in column:
+            middle_x[view] = (x + BUBBLE + most("left", column)
+                              + cells[view].width / 2)
+        x += wide + GAP + across
+    y = bottom + up + min(spare_up, 0) / 2
+    for row, high in reversed(list(zip(rows, highs))):  # the lowest first
+        for view in row:
+            middle_y[view] = (y + TITLE + most("below", row)
+                              + cells[view].height / 2)
+        y += high + GAP + up
+    for view in alone:
+        cell = cells[view]
+        middle_y[view] = ((bottom + top - cell.high()) / 2 + TITLE
+                          + cell.room["below"] + cell.height / 2)
+    return fits, dict((view, (middle_x[view], middle_y[view]))
+                      for view in middle_x)
+
+
+# ---------------------------------------------------------------- labels
+
+class Label(object):
+    """One label in one view, in mm on paper. Heights are measured from the
+    bottom of the cabinet, and 'across' from its left edge.
+
+    'low' and 'high' are the heights between which the arrow may end: the
+    panel, as seen on paper. 'top' is the top of the text. The arrow starts
+    at the first line of the text, or at the last if 'at_last' is True."""
+
+    def __init__(self, text, box, inside, line):
+        (left, right), (self.low, self.high) = box
+        self.text = text
+        self.across = max((left + right) / 2, right - inside)
+        self.line = line  # how high one line of text is
+        self.tall = line * (text.count("\n") + 1)
+        self.top = 0.0
+        self.at_last = False
+
+    def arrow_height(self):
+        """The height of the line of text that the arrow starts from."""
+        if self.at_last:
+            return self.top - self.tall + self.line / 2
+        return self.top - self.line / 2
+
+    def stand_at(self, height):
+        """Put the text so that its arrow starts at this height."""
+        self.top += height - self.arrow_height()
+
+    def end(self):
+        """The height where the arrow ends. Level with the text if the panel
+        is there, or else half way up the panel."""
+        height = self.arrow_height()
+        if self.low <= height <= self.high:
+            return height
+        return (self.low + self.high) / 2
+
+    def choices(self):
+        """The heights the arrow could have, the highest first. On a thin
+        panel only its middle, on a large one a choice for every mm."""
+        low, high = self.low + self.line / 2, self.high - self.line / 2
+        if high - low < self.line:
+            return [(self.low + self.high) / 2]
+        return [high - step for step in range(int(high - low) + 1)]
+
+
+def arrange(labels, height, marks):
+    """Give every label of one view its place, so that the arrows are
+    straight where they can be and the texts don't touch.
+
+    'height' is how high the cabinet is on paper, and 'marks' are heights
+    that an arrow should not be near: the section letters, and thin panels,
+    because an arrow level with a shelf seems to point at the shelf."""
+    if not labels:
+        return
+
+    def free_space(label, placed):
+        """The space between this label and the nearest thing it could
+        touch. Below zero they touch."""
+        bottom = label.top - label.tall
+        spaces = [height - label.top, bottom]
+        for other in placed:
+            spaces.append(max(other.top - other.tall - label.top,
+                              bottom - other.top))
+        for mark in marks:
+            spaces.append(abs(label.arrow_height() - mark) - label.line / 2)
+        return min(spaces)
+
+    # The labels of thin panels go first: they have no choice. A large
+    # panel, such as a door, then takes the widest place that is left.
+    placed = []
+    for label in sorted(labels, key=lambda one: one.high - one.low):
+        best = None
+        for at_last in (False, True):
+            label.at_last = at_last
+            for choice in label.choices():
+                label.stand_at(choice)
+                space = free_space(label, placed)
+                if best is None or space > best[0]:
+                    best = (space, choice, at_last)
+            if best[0] >= 0:
+                break  # no need to try the last line of the text
+        _space, choice, label.at_last = best
+        label.stand_at(choice)
+        placed.append(label)
+    # A text at a thin panel may stick out of the cabinet by one letter.
+    push_apart(placed, height, labels[0].line / LINE)
+
+
+def middle_of(group):
+    """The middle one of the places in a group of push_apart()."""
+    return sorted(place for place, _label, _above in group)[len(group) // 2]
+
+
+def push_apart(labels, height, spare):
+    """Move texts that touch just far enough apart. As many as possible
+    stay where they are, and keep a straight arrow."""
+    labels.sort(key=lambda label: -label.top)
+    # Slide all the texts up in your mind, each by the height of the texts
+    # above it. Texts that do not touch are then still in the right order,
+    # and texts that touch are not. Those go in a group together, and the
+    # whole group takes the place of the one in its middle.
+    groups = []  # of (place, label, height of the texts above it)
+    above = 0.0
+    for label in labels:
+        groups.append([(label.top + above, label, above)])
+        above += label.tall
+        while len(groups) > 1 and middle_of(groups[-1]) > middle_of(groups[-2]):
+            last = groups.pop()
+            groups[-1] += last
+    # They all stay between the top and the bottom of the cabinet. If there
+    # is too much text for that, it sticks out the same on both sides.
+    highest, lowest = height + spare, above - spare
+    if lowest > highest:
+        highest = lowest = (highest + lowest) / 2
+    for group in groups:
+        place = max(lowest, min(middle_of(group), highest))
+        for _place, label, before in group:
+            label.top = place - before
 
 
 # ---------------------------------------------------------------- text
@@ -354,6 +552,19 @@ def letter_size(sheet, imperial):
                                DB.BuiltInParameter.SHEET_HEIGHT))
     passed = len([limit for limit in PAPER_LIMITS if shorter > limit])
     return (IMPERIAL_LETTERS if imperial else METRIC_LETTERS)[passed]
+
+
+def one_decimal(doc, style):
+    """Let a dimension style show tenths of a mm, so 187.5 and not 188. Only
+    in a project in mm, and only if nobody chose a unit in the style yet."""
+    unit = doc.GetUnits().GetFormatOptions(
+        DB.SpecTypeId.Length).GetUnitTypeId()
+    if (unit == DB.UnitTypeId.Millimeters
+            and style.GetUnitsFormatOptions().UseDefault):
+        options = DB.FormatOptions(unit)
+        options.Accuracy = 0.1
+        options.SuppressTrailingZeros = True  # 600 and not 600.0
+        style.SetUnitsFormatOptions(options)
 
 
 def style_for(doc, kind, letter, imperial):
@@ -397,8 +608,8 @@ def note_for(unit):
 # ---------------------------------------------------------------- the sheet
 
 class SheetBuilder(object):
-    """Makes the sheet of one placed cabinet. build() makes a new sheet, and
-    rebuild() replaces what is on an old one. Both end with fill_sheet()."""
+    """Makes the sheets of one placed cabinet. build() makes new sheets, and
+    rebuild() replaces what is on old ones. Both end with fill_sheets()."""
 
     def __init__(self, doc, placed, imperial):
         self.doc = doc
@@ -408,144 +619,295 @@ class SheetBuilder(object):
         self.counts = millworkrevit.read_type(placed.Symbol)
         self.materials = millworkrevit.read_materials(placed.Symbol)
         self.outside = cabinet.outside(*self.counts)
+        self.boxes = cabinet.panel_boxes(*self.counts)
         self.lines = cabinet.sheet_dimensions(*self.counts)
-        self.labels = []  # filled in by choose_layout()
-        # These three depend on the sheet, so choose_styles() fills them in.
-        self.label_type = None
-        self.dimension_type = None
-        self.grow = 1.0  # how many times LETTER the letters are
+        self.marks = cabinet.cut_marks(*self.counts)
         self.name = "{0} {1}".format(
             placed.Symbol.FamilyName, DB.Element.Name.GetValue(placed.Symbol))
 
+        # These depend on the sheet. choose_styles() fills in the first
+        # three, and choose_layout() the other two.
+        self.label_type = None
+        self.dimension_type = None
+        self.grow = 1.0  # how many times LETTER the letters are
+        self.scale_of = {}  # {view name: its scale}
+        self.labels = {}  # {view name: its Labels}
+
         self.axes = directions(placed)
         self.assembly = None
-        self.sheet = None
+        self.sheets = []
         self.views = {}  # {view name: view}
 
+    # ------------------------------------------------ the sheets
+
     def build(self, title_block):
-        """Make everything. Returns (sheet, True if the views fit)."""
+        """Make everything. Returns (sheets, True if the views fit)."""
         self.make_assembly()
-        sheets = DB.FilteredElementCollector(self.doc).OfClass(DB.ViewSheet)
-        used = [sheet.SheetNumber for sheet in sheets]
         with Step(self.doc, "Cabinet sheet"):
-            self.sheet = DB.AssemblyViewUtils.CreateSheet(
-                self.doc, self.assembly.Id, title_block.Id)
-            self.sheet.Name = self.name
-            # Revit numbers the sheets of each assembly on their own, so
-            # it would call every one of them A101.
-            self.sheet.SheetNumber = free_number(self.sheet.SheetNumber, used)
-        return self.fill_sheet()
+            self.add_sheet(title_block.Id)
+        return self.fill_sheets()
 
-    def rebuild(self, sheet):
-        """Take the cabinet's views off its old sheet and make them again.
-        The sheet itself stays, with its number, its title block and all
-        that the user put on it. Returns the same as build()."""
-        self.sheet = sheet
-        if title_block_on(sheet) is None:
-            raise SheetProblem("Sheet {0} has no title block.".format(
-                sheet.SheetNumber))
+    def rebuild(self, sheets):
+        """Take the cabinet's views off its old sheets and make them again.
+        The sheets themselves stay, with their numbers, their title blocks
+        and all that the user put on them. Returns the same as build()."""
+        self.sheets = list(sheets)
+        for sheet in self.sheets:
+            if title_block_on(sheet) is None:
+                raise SheetProblem("Sheet {0} has no title block.".format(
+                    sheet.SheetNumber))
         with Step(self.doc, "Take off the old views"):
-            self.clear_sheet()
+            for sheet in self.sheets:
+                self.clear_sheet(sheet)
         self.make_assembly()
-        with Step(self.doc, "Name the sheet again"):
-            self.name_again()
-        return self.fill_sheet()
+        with Step(self.doc, "Name the assembly again"):
+            # A name that the user made up stays.
+            if (self.assembly.AssemblyTypeName.startswith(
+                    self.placed.Symbol.FamilyName)
+                    and self.name not in self.assembly_names()):
+                self.assembly.AssemblyTypeName = self.name
+        return self.fill_sheets()
 
-    def clear_sheet(self):
-        """Delete the cabinet's views on the sheet, with all that is drawn
-        in them, and the old line of notes."""
-        own = self.placed.AssemblyInstanceId
-        for view_id in list(self.sheet.GetAllPlacedViews()):
-            # Views of the project, which the user added, stay.
-            view = self.doc.GetElement(view_id)
-            if view.AssociatedAssemblyInstanceId == own:
-                self.doc.Delete(view_id)
+    def add_sheet(self, title_block_id):
+        """Add one more sheet to the assembly, with the next free number."""
+        used = [sheet.SheetNumber for sheet in
+                DB.FilteredElementCollector(self.doc).OfClass(DB.ViewSheet)]
+        sheet = DB.AssemblyViewUtils.CreateSheet(
+            self.doc, self.assembly.Id, title_block_id)
+        # Revit numbers the sheets of each assembly on their own, so it
+        # would call the first of every one of them A101. The second sheet
+        # of a cabinet takes the next number after the first.
+        first = self.sheets[0] if self.sheets else sheet
+        sheet.SheetNumber = free_number(first.SheetNumber, used)
+        sheet.Name = self.name
+        self.sheets.append(sheet)
+
+    def clear_sheet(self, sheet):
+        """Delete the cabinet's views on a sheet, with all that is drawn in
+        them, and the old line of notes. Views of the project, which the
+        user added, stay."""
+        for view in own_views(sheet):
+            self.doc.Delete(view.Id)
         units = DB.UnitUtils.GetValidUnits(DB.SpecTypeId.Length)
         old_notes = [note_for(unit) for unit in units]
-        texts = DB.FilteredElementCollector(self.doc, self.sheet.Id).OfClass(
+        texts = DB.FilteredElementCollector(self.doc, sheet.Id).OfClass(
             DB.TextNote)
         for note in list(texts):
             if note.Text.strip() in old_notes:
                 self.doc.Delete(note.Id)
 
-    def name_again(self):
-        """Call the sheet and the assembly after the type the cabinet has
-        now. A name that the user made up stays."""
-        family = self.placed.Symbol.FamilyName
-        if self.sheet.Name.startswith(family):
-            self.sheet.Name = self.name
-        if (self.assembly.AssemblyTypeName.startswith(family)
-                and self.name not in self.assembly_names()):
-            self.assembly.AssemblyTypeName = self.name
+    def is_empty(self, sheet):
+        """True if there is nothing on this sheet but its title block. The
+        list of revisions that many title blocks have is part of it."""
+        title_blocks_id = DB.ElementId(DB.BuiltInCategory.OST_TitleBlocks)
+        for element in DB.FilteredElementCollector(self.doc, sheet.Id):
+            if element.OwnerViewId != sheet.Id or not element.Category:
+                continue  # not something you see on the sheet
+            if isinstance(element, DB.ScheduleSheetInstance):
+                if element.IsTitleblockRevisionSchedule:
+                    continue
+            if element.Category.Id != title_blocks_id:
+                return False
+        return True
 
     def assembly_names(self):
         """The names that the assemblies in the project have."""
         return [DB.Element.Name.GetValue(assembly_type) for assembly_type in
                 DB.FilteredElementCollector(self.doc).OfClass(DB.AssemblyType)]
 
-    def fill_sheet(self):
-        """Make the views, with their dimensions and labels, and put them
-        on the sheet. Returns (sheet, True if the views fit)."""
-        left, bottom, right, top = free_area(self.sheet)
+    def fill_sheets(self):
+        """Make the views, with their dimensions and labels, and put them on
+        the sheets. Returns (sheets, True if the views fit)."""
         with Step(self.doc, "Cabinet text styles"):
             self.choose_styles()
-        note = NOTE * self.grow
-        area = (left, bottom + note, right, top)  # the notes go below it
-        scale, placing, fits = self.choose_layout(area)
+        note = NOTE * self.grow  # the line of notes goes below the views
+        areas = []
+        for sheet in self.sheets:
+            left, bottom, right, top = free_area(sheet)
+            areas.append((left, bottom + note, right, top))
+        fits, pages = self.choose_layout(areas)
+
+        with Step(self.doc, "The sheets of the cabinet"):
+            while len(self.sheets) < len(pages):
+                self.add_sheet(title_block_on(self.sheets[0]).GetTypeId())
+                areas.append(areas[0])
+            # There can be a sheet too many when the sheets are made again.
+            # If the user put something on it, it stays.
+            for sheet in self.sheets[len(pages):]:
+                if self.is_empty(sheet):
+                    self.doc.Delete(sheet.Id)
+            self.sheets = self.sheets[:len(pages)]
+            for sheet, (addition, _middles) in zip(self.sheets, pages):
+                # A name that the user made up stays.
+                if sheet.Name.startswith(self.placed.Symbol.FamilyName):
+                    sheet.Name = self.name + addition
         with Step(self.doc, "Cabinet views"):
-            self.make_views(scale)
+            self.make_views()
         with Step(self.doc, "Cabinet dimensions"):
             for line in self.lines:
                 self.draw_dimension(*line)
         with Step(self.doc, "Cabinet labels"):
-            self.draw_labels()
+            self.draw_lines()
+            for view_name, labels in self.labels.items():
+                for label in labels:
+                    self.draw_label(self.views[view_name], label)
         with Step(self.doc, "Place the cabinet views"):
-            self.place_views(area, placing)
-            self.write(self.sheet, (left + GAP, bottom + note / 2),
-                       note_text(self.doc, self.dimension_type))
-        return self.sheet, fits
+            for sheet, area, (_addition, middles) in zip(
+                    self.sheets, areas, pages):
+                self.place_views(sheet, middles)
+                self.write(sheet, (area[0] + GAP, area[1] - note / 2),
+                           note_text(self.doc, self.dimension_type))
+        return self.sheets, fits
+
+    # ------------------------------------------------ choosing
 
     def choose_styles(self):
-        """The text and the dimension style that suit this sheet."""
-        letter = letter_size(self.sheet, self.imperial)
+        """The text and the dimension style that suit the first sheet."""
+        letter = letter_size(self.sheets[0], self.imperial)
         kinds = DB.ElementTypeGroup
         self.label_type = style_for(self.doc, kinds.TextNoteType, letter,
                                     self.imperial)
         self.dimension_type = style_for(self.doc, kinds.LinearDimensionType,
                                         letter, self.imperial)
+        one_decimal(self.doc, self.dimension_type)
         # The user may have changed the size in a style since the last
         # time, so look at what it is now.
         self.grow = max(size_of_text(self.label_type),
                         size_of_text(self.dimension_type)) / LETTER
 
-    def choose_layout(self, area):
-        """Choose the scale, and how the labels are written. Returns the
-        same as choose_scale().
+    def choose_layout(self, areas):
+        """Choose the scale, how many sheets there are, and where the views
+        go. 'areas' are the free areas of the sheets there are now. Returns
+        (True if the views fit, pages), with for each sheet the addition to
+        its name and {view: (x, y) of its middle}.
 
-        It tries the labels with the material behind the thickness, and
-        then with the material on a line of its own. The first are wider,
-        the second are higher. The way that gives the larger drawings
-        wins, and if that is the same, the first."""
-        tries = []
-        for own_line in (False, True):
-            self.labels = cabinet.sheet_labels(
-                *(self.counts + (self.imperial, self.materials, own_line)))
-            found = choose_scale(self.outside, self.room_needed, area,
-                                 self.scales)
-            scale, _placing, fits = found
-            # Fitting counts most. Then the scale: 5 is larger than 10, so
-            # -scale turns that around.
-            tries.append(((fits, -scale), self.labels, found))
-        # Of equal ones, max() takes the first.
-        _score, self.labels, found = max(tries, key=lambda one: one[0])
-        return found
+        It tries everything in a fixed order and takes the first that fits:
+        - the largest scale first,
+        - then one sheet before two,
+        - then the 3D view at the scale of the others before half of it,
+        - and last the material of a label behind the thickness before on a
+          line of its own.
+        If the labels are too high for the cabinet, it goes on at the same
+        scale, and takes the one where they are the least too high."""
+        for scale in self.scales:
+            best = None
+            for sharing in SHARINGS:
+                for smaller in (1, 2):
+                    for own_line in (False, True):
+                        self.arrange_labels(scale, scale * smaller, own_line)
+                        fits, pages = self.try_sharing(sharing, areas)
+                        if not fits:
+                            continue
+                        too_high = self.labels_too_high()
+                        if too_high == 0:
+                            return True, pages
+                        if best is None or too_high < best[0]:
+                            best = too_high, scale * smaller, own_line, pages
+            if best:
+                _too_high, scale_3d, own_line, pages = best
+                self.arrange_labels(scale, scale_3d, own_line)
+                return True, pages
+        # Nothing fits. Go on with the last try, the one with the smallest
+        # drawings.
+        return False, pages
 
-    def label_height(self):
-        """How high a label is on paper, with its space, in mm. They all
-        count as high as the one with the most lines."""
-        lines = max(text.count("\n") + 1
-                    for _view, _side, text, _point in self.labels)
-        return lines * LINE * size_of_text(self.label_type)
+    def try_sharing(self, sharing, areas):
+        """See if the views fit on the sheets in one of the SHARINGS.
+        Returns the same as choose_layout()."""
+        cells = dict((view, self.cell_of(view)) for view in ORDER)
+        all_fit, pages = True, []
+        for number, (ways, addition) in enumerate(sharing):
+            area = areas[number] if number < len(areas) else areas[0]
+            tries = [layout(rows, cells, area) for rows in ways]
+            good = [middles for fits, middles in tries if fits]
+            all_fit = all_fit and bool(good)
+            pages.append((addition, good[0] if good else tries[0][1]))
+        return all_fit, pages
+
+    def on_paper(self, view, box):
+        """The space a box of the cabinet takes in a view, in mm on paper:
+        [(left, right), (bottom, top)], measured from the bottom left corner
+        of the cabinet."""
+        scale = float(self.scale_of[view])
+        whole = cabinet.box_on_paper(view, self.outside)
+        return [((first - start) / scale, (last - start) / scale)
+                for (first, last), (start, _end) in zip(
+                    cabinet.box_on_paper(view, box), whole)]
+
+    def arrange_labels(self, scale, scale_3d, own_line):
+        """Make the labels of all views for these scales, and give each its
+        place next to the cabinet."""
+        line = LINE * size_of_text(self.label_type)
+        for view in ORDER:
+            self.scale_of[view] = scale_3d if view == V else scale
+            self.labels[view] = []
+        for view, text, box in cabinet.sheet_labels(
+                *(self.counts + (self.imperial, self.materials, own_line))):
+            self.labels[view].append(Label(
+                text, self.on_paper(view, box), INSIDE * self.grow, line))
+        for view, labels in self.labels.items():
+            _across, (_bottom, height) = self.on_paper(view, self.outside)
+            marks = []
+            for name, _letter, start, end in self.marks:
+                # Only a line from left to right has a letter on the right.
+                if name == view and start[0] != end[0]:
+                    _across, (mark, _top) = self.on_paper(
+                        view, list(zip(start, end)))
+                    marks.append(mark)
+            if view != V:
+                for box in self.boxes.values():
+                    _across, (low, high) = self.on_paper(view, box)
+                    if high - low < line:
+                        marks.append((low + high) / 2)
+            arrange(labels, height, marks)
+
+    def labels_too_high(self):
+        """How many mm the labels of a view, on top of each other, are higher
+        than its cabinet, in the view where that is the most. 0 if there is
+        room. They may stick out by one letter at the top and the bottom."""
+        too_high = 0
+        for view, labels in self.labels.items():
+            _across, (_bottom, height) = self.on_paper(view, self.outside)
+            room = height + 2 * size_of_text(self.label_type)
+            too_high = max(too_high,
+                           sum(label.tall for label in labels) - room)
+        return too_high
+
+    def cell_of(self, view):
+        """The paper this view needs: a Cell."""
+        (_left, width), (_bottom, height) = self.on_paper(view, self.outside)
+        cell = Cell(width, height)
+        for name, side, row, _planes, values in self.lines:
+            if name != view:
+                continue
+            cell.need(side, (row * ROW + TEXT) * self.grow)
+            # move_narrow_text() can move the lowest size of an upright row
+            # to below the cabinet.
+            if side == "left":
+                wide = text_width(self.size_text(values[0]),
+                                  size_of_text(self.dimension_type))
+                if wide > values[0] / self.scale_of[view]:
+                    cell.need("below", wide)
+        for name, _letter, start, end in self.marks:
+            if name == view:
+                across = start[0] != end[0]
+                for side in (("left", "right") if across
+                             else ("below", "above")):
+                    cell.need(side, MARK_ROOM * self.grow)
+        for label in self.labels[view]:
+            widest = max(text_width(line, size_of_text(self.label_type))
+                         for line in label.text.split("\n"))
+            cell.need("right", ARROW * self.grow + widest)
+            cell.need("above", label.top - height)
+            cell.need("below", label.tall - label.top)
+        return cell
+
+    def size_text(self, mm):
+        """About what Revit writes for this size, to see how wide it is."""
+        text = cabinet.cut_text(mm, self.imperial)
+        return "0' - " + text if self.imperial else text
+
+    # ------------------------------------------------ the views
 
     def make_assembly(self):
         """Put the cabinet in an assembly, unless it is in one already,
@@ -564,33 +926,67 @@ class SheetBuilder(object):
         with Step(self.doc, "Turn the assembly"):
             self.assembly.SetTransform(self.axes)
 
-    def make_views(self, scale):
-        """The four views, each with a frame around the cabinet."""
+    def make_views(self):
+        """The six views, each with a frame around the cabinet."""
         utils = DB.AssemblyViewUtils
-        looking = DB.AssemblyDetailViewOrientation
-        for name, orientation in [
-                (cabinet.FRONT_VIEW, looking.ElevationFront),
-                (cabinet.SIDE_VIEW, looking.DetailSectionB),
-                (cabinet.PLAN_VIEW, looking.HorizontalDetail)]:
+        for name, orientation in LOOKING.items():
             self.views[name] = utils.CreateDetailSection(
                 self.doc, self.assembly.Id, orientation)
-        self.views[VIEW_3D] = utils.Create3DOrthographic(self.doc,
-                                                         self.assembly.Id)
-        marks = DB.ElementId(DB.BuiltInCategory.OST_Sections)
+        self.views[V] = utils.Create3DOrthographic(self.doc, self.assembly.Id)
+
+        revit_marks = DB.ElementId(DB.BuiltInCategory.OST_Sections)
+        cuts = cabinet.section_cuts(*self.counts)
         for name, view in self.views.items():
             # A view template could lock the scale.
             view.ViewTemplateId = DB.ElementId.InvalidElementId
             view.DetailLevel = DB.ViewDetailLevel.Fine
-            view.Scale = scale * 2 if name == VIEW_3D else scale
+            view.Scale = self.scale_of[name]
             view.get_Parameter(DB.BuiltInParameter.VIEW_DESCRIPTION).Set(
                 TITLES[name])
-            if name == VIEW_3D:
+            if name == V:
                 self.turn_3d(view)
-                self.doc.Regenerate()  # so that the frame turns along
             else:
-                # Each view shows marks where the other views look.
-                view.SetCategoryHidden(marks, True)
+                # Each view shows Revit's own marks where the other views
+                # look. They are large, so draw_lines() draws smaller ones.
+                view.SetCategoryHidden(revit_marks, True)
+            if name in cuts:
+                self.move_cut(view, name, cuts[name])
+                self.make_cut_grey(view)
+            self.doc.Regenerate()  # so that the frame comes along
             self.frame(view)
+        # Nobody can turn a locked view away from its labels.
+        self.views[V].SaveOrientationAndLock()
+
+    def move_cut(self, view, name, wanted):
+        """Cut the cabinet at this place, in mm. Revit itself cuts near the
+        middle. What has to move is not the view but its mark, which Revit
+        keeps as a separate element that belongs to the view."""
+        self.doc.Regenerate()
+        marks = list(view.GetDependentElements(
+            DB.ElementCategoryFilter(DB.BuiltInCategory.OST_Viewers)))
+        if len(marks) != 1:
+            raise SheetProblem("{0} could not be put in its place.".format(
+                TITLES[name]))
+        now = self.axes.Inverse.OfPoint(view.CropBox.Transform.Origin)
+        # You look along the one direction that is not on the paper.
+        along = [d for d in (0, 1, 2) if d not in cabinet.ON_PAPER[name]][0]
+        step = [0.0, 0.0, 0.0]
+        step[along] = feet(wanted) - (now.X, now.Y, now.Z)[along]
+        DB.ElementTransformUtils.MoveElement(
+            self.doc, marks[0], self.axes.OfVector(DB.XYZ(*step)))
+
+    def make_cut_grey(self, view):
+        """Fill the panels that are cut with grey, in this view only."""
+        look = DB.OverrideGraphicSettings()
+        look.SetCutLineWeight(CUT_WEIGHT)
+        for pattern in DB.FilteredElementCollector(self.doc).OfClass(
+                DB.FillPatternElement):
+            if pattern.GetFillPattern().IsSolidFill:
+                look.SetCutForegroundPatternId(pattern.Id)
+                look.SetCutForegroundPatternColor(
+                    DB.Color(CUT_GREY, CUT_GREY, CUT_GREY))
+                break
+        view.SetCategoryOverrides(self.placed.Category.Id, look)
 
     def turn_3d(self, view):
         """Look at the cabinet from above its front right corner. Revit
@@ -606,10 +1002,8 @@ class SheetBuilder(object):
     def frame(self, view):
         """Crop the view just outside the cabinet."""
         box = view.CropBox
-        to_view = box.Transform.Inverse
         xs, ys, zs = self.outside
-        corners = [to_view.OfPoint(self.axes.OfPoint(
-                       DB.XYZ(feet(x), feet(y), feet(z))))
+        corners = [self.in_view(view, (x, y, z))
                    for x in xs for y in ys for z in zs]
         across = [corner.X for corner in corners]
         up = [corner.Y for corner in corners]
@@ -620,6 +1014,29 @@ class SheetBuilder(object):
         view.CropBox = box
         view.CropBoxActive = True
         view.CropBoxVisible = False
+
+    # ------------------------------------------------ places in a view
+
+    def in_view(self, view, point):
+        """Where a point of the cabinet, in mm, is in a view: in feet from
+        the view's own zero point. X runs across the paper and Y up it."""
+        x, y, z = [feet(mm) for mm in point]
+        return view.CropBox.Transform.Inverse.OfPoint(
+            self.axes.OfPoint(DB.XYZ(x, y, z)))
+
+    def on_view_paper(self, view, point):
+        """The same, in mm on paper: (x, y)."""
+        found = self.in_view(view, point)
+        paper = MM_PER_FOOT / view.Scale
+        return found.X * paper, found.Y * paper
+
+    def in_model(self, view, place):
+        """The other way round: the point in the model for a place (x, y) in
+        a view, in mm on paper."""
+        x, y = [feet(mm) * view.Scale for mm in place]
+        return view.CropBox.Transform.OfPoint(DB.XYZ(x, y, 0))
+
+    # ------------------------------------------------ the dimensions
 
     def reference(self, plane, view):
         """What a dimension needs to hold on to a plane of the cabinet."""
@@ -713,206 +1130,193 @@ class SheetBuilder(object):
                 part.TextPosition += direction * (
                     way * feet((space + width) / 2 * scale))
 
-    def room_needed(self, scale):
-        """The paper needed next to the cabinet for the dimensions and
-        the labels at this scale, in mm: {(view, side): mm}."""
-        needed = [(view, side, (row * ROW + TEXT) * self.grow)
-                  for view, side, row, _planes, _values in self.lines]
-        size = size_of_text(self.label_type)
-        half = self.label_height() / 2
-        for view, side, text, _point in self.labels:
-            widest = max(text_width(line, size) for line in text.split("\n"))
-            heights = self.label_heights(view, scale)
-            needed += [
-                (view, side, ARROW * self.grow + widest),
-                (view, "above",
-                 heights[0] + half - self.height_of(view, scale)),
-                (view, "below", half - heights[-1])]
-        room = {}
-        for view, side, mm in needed:
-            room[(view, side)] = max(room.get((view, side), 0), mm)
-        return room
+    # ------------------------------------------------ lines and labels
 
-    def height_of(self, view, scale):
-        """How high the cabinet is in this view, in mm on paper. In the
-        plan that is its depth."""
-        _width, depth, height = self.outside
-        first, last = depth if view == cabinet.PLAN_VIEW else height
-        return (last - first) / scale
+    def draw_line(self, view, start, end, style):
+        """Draw a line between two places (x, y), in mm on paper. 'style' is
+        the category of one of Revit's own line styles."""
+        line = self.doc.Create.NewDetailCurve(view, DB.Line.CreateBound(
+            self.in_model(view, start), self.in_model(view, end)))
+        for style_id in line.GetLineStyleIds():
+            found = self.doc.GetElement(style_id)
+            if found.GraphicsStyleCategory.Id == DB.ElementId(style):
+                line.LineStyle = found
 
-    def label_heights(self, view, scale):
-        """How high each label of this view stands, the highest first. In
-        mm on paper, from the bottom of the cabinet.
+    def draw_lines(self):
+        """The dashed lines on the doors, and the lines with a letter where
+        the sections are cut."""
+        front = self.views[F]
+        for start, end in cabinet.opening_lines(*self.counts):
+            self.draw_line(front, self.on_view_paper(front, start),
+                           self.on_view_paper(front, end),
+                           DB.BuiltInCategory.OST_HiddenLines)
 
-        The labels are spread evenly, from a little above the cabinet to a
-        little below it. So the first and the last arrow come in at a
-        slope and don't hide in the lines of a panel. Where dimensions
-        stand below the cabinet, the last label stays above them."""
-        count = len([label for label in self.labels if label[0] == view])
-        high = self.label_height()
-        lowest = -BEYOND * self.grow
-        if any(line[:2] == (view, "below") for line in self.lines):
-            lowest = high / 2
-        highest = self.height_of(view, scale) + BEYOND * self.grow
-        # In a low cabinet they would touch. Then they go on further up.
-        step = max((highest - lowest) / max(count - 1, 1), high)
-        return [lowest + step * number for number in reversed(range(count))]
+        out, letter_out = MARK * self.grow, MARK_TEXT * self.grow
+        for name, letter, start, end in self.marks:
+            view = self.views[name]
+            x1, y1 = self.on_view_paper(view, start)
+            x2, y2 = self.on_view_paper(view, end)
+            # The line runs to the right (1, 0) or up (0, 1).
+            right, up = (1, 0) if start[0] != end[0] else (0, 1)
+            self.draw_line(view, (x1 - right * out, y1 - up * out),
+                           (x2 + right * out, y2 + up * out),
+                           DB.BuiltInCategory.OST_CenterLines)
+            for x, y, way in ((x1, y1, -letter_out), (x2, y2, letter_out)):
+                self.write(view, (x + right * way, y + up * way), letter,
+                           DB.HorizontalTextAlignment.Center)
 
-    def draw_labels(self):
-        """Write the labels in one column for each view, with an arrow
-        from each to its panel."""
-        for name, view in self.views.items():
-            box = view.CropBox
-            to_view = box.Transform.Inverse
-            column = []
-            for label_view, side, text, (x, y, z) in self.labels:
-                if label_view == name:
-                    point = self.axes.OfPoint(
-                        DB.XYZ(feet(x), feet(y), feet(z)))
-                    column.append((to_view.OfPoint(point), side, text))
-            if not column:
-                continue
-            # The highest on the paper first, so that no arrows cross.
-            column.sort(key=lambda label: -label[0].Y)
+    def draw_label(self, view, label):
+        """Write one label and draw its arrow. The arrow is straight if it
+        ends level with its line of text. Else it has a bend."""
+        # The edges of the cabinet. The frame is FRAME away from them.
+        box = view.CropBox
+        paper = MM_PER_FOOT / view.Scale  # from feet to mm on paper
+        left = (box.Min.X + feet(FRAME)) * paper
+        right = (box.Max.X - feet(FRAME)) * paper
+        bottom = (box.Min.Y + feet(FRAME)) * paper
 
-            paper = MM_PER_FOOT / view.Scale  # from feet to mm on paper
-            bottom = (box.Min.Y + feet(FRAME)) * paper  # of the cabinet
-            heights = self.label_heights(name, view.Scale)
-            # From the frame, which is FRAME away from the cabinet.
-            away = feet(ARROW * self.grow * view.Scale - FRAME)
-            for (end, side, text), height in zip(column, heights):
-                left = side == "left"
-                x = box.Min.X - away if left else box.Max.X + away
-                # A text on the left ends at x, one on the right starts there.
-                note = self.write(
-                    view, (x * paper, bottom + height), text,
-                    DB.HorizontalTextAlignment.Right if left
-                    else DB.HorizontalTextAlignment.Left)
-                self.draw_arrow(view, note, end, left)
-
-    def draw_arrow(self, view, note, end, left):
-        """Draw the arrow of a label: level next to the text, then at a
-        slope to 'end', a point on the crop of the view. 'left' is True
-        for a text on the left of the cabinet."""
-        # The arrow starts half way up the text. (The spelling is Revit's.)
-        note.LeaderLeftAttachment = DB.LeaderAtachement.Midpoint
-        note.LeaderRightAttachment = DB.LeaderAtachement.Midpoint
-        arrow = note.AddLeader(
-            DB.TextNoteLeaderTypes.TNLT_STRAIGHT_R if left
-            else DB.TextNoteLeaderTypes.TNLT_STRAIGHT_L)
+        note = self.write(view, (right + ARROW * self.grow,
+                                 bottom + label.top), label.text,
+                          vertical=DB.VerticalTextAlignment.Top)
+        # (The spelling is Revit's.)
+        note.LeaderLeftAttachment = (
+            DB.LeaderAtachement.BottomLine if label.at_last
+            else DB.LeaderAtachement.TopLine)
+        arrow = note.AddLeader(DB.TextNoteLeaderTypes.TNLT_STRAIGHT_L)
         self.doc.Regenerate()  # so that Revit knows where it starts
-        to_model = view.CropBox.Transform
-        start = to_model.Inverse.OfPoint(arrow.Anchor)
-        leg = feet(LEG * self.grow * view.Scale) * (1 if left else -1)
-        arrow.Elbow = to_model.OfPoint(DB.XYZ(start.X + leg, start.Y, 0))
-        arrow.End = to_model.OfPoint(DB.XYZ(end.X, end.Y, 0))
+
+        # In some fonts a line is a little higher or lower. Move the text so
+        # that its arrow starts exactly at the height that was chosen.
+        start = box.Transform.Inverse.OfPoint(arrow.Anchor)
+        height = bottom + label.arrow_height()
+        note.Coord += box.Transform.BasisY * (height / paper - start.Y)
+        arrow.Elbow = self.in_model(
+            view, (start.X * paper - LEG * self.grow, height))
+        arrow.End = self.in_model(
+            view, (left + label.across, bottom + label.end()))
 
     def write(self, view, place, text,
-              alignment=DB.HorizontalTextAlignment.Left):
-        """Put a text in a view or on the sheet. 'place' is (x, y) in mm
-        on paper. Returns the text note."""
+              alignment=DB.HorizontalTextAlignment.Left,
+              vertical=DB.VerticalTextAlignment.Middle):
+        """Put a text in a view or on a sheet. 'place' is (x, y) in mm on
+        paper. Returns the text note."""
         options = DB.TextNoteOptions(self.label_type.Id)
         options.HorizontalAlignment = alignment
-        options.VerticalAlignment = DB.VerticalTextAlignment.Middle
-        x, y = [feet(mm) * view.Scale for mm in place]
-        point = DB.XYZ(x, y, 0)
-        if view.Id != self.sheet.Id:
-            point = view.CropBox.Transform.OfPoint(point)
+        options.VerticalAlignment = vertical
+        if isinstance(view, DB.ViewSheet):
+            point = DB.XYZ(feet(place[0]), feet(place[1]), 0)
+        else:
+            point = self.in_model(view, place)
         return DB.TextNote.Create(self.doc, view.Id, point, text, options)
 
-    def place_views(self, area, placing):
-        """Put the views on the sheet, spread over the free area."""
-        left, bottom, right, top = area
-        total_width, total_height, middles = placing
-        # The paper that is left over goes in three equal parts: before,
-        # between and after the two views next to each other. The same
-        # for the two above each other.
-        across = (right - left - total_width) / 3
-        up = (top - bottom - total_height) / 3
-        if across < 0:  # too wide: let it stick out the same on both sides
-            left, across = left + across * 1.5, 0
-        if up < 0:
-            bottom, up = bottom + up * 1.5, 0
+    def place_views(self, sheet, middles):
+        """Put the views on a sheet. 'middles' is {view: (x, y)}, the place
+        for the middle of the cabinet, in mm."""
         self.doc.Regenerate()
         for name in ORDER:
+            if name not in middles:
+                continue  # it is on the other sheet
             view = self.views[name]
             x, y = middles[name]
-            x += across * (2 if name in (cabinet.SIDE_VIEW, VIEW_3D) else 1)
-            y += up * (2 if name in (cabinet.FRONT_VIEW, cabinet.SIDE_VIEW)
-                       else 1)
-            middle = DB.XYZ(feet(left + x), feet(bottom + y), 0)
-            if name != VIEW_3D:
-                # Revit places a view by the middle of all it shows, the
-                # dimensions too. This moves it so that the cabinet is in
-                # the middle, and the front and the plan line up.
-                box, shown = view.CropBox, view.Outline
-                middle -= DB.XYZ(
-                    (box.Min.X + box.Max.X) / 2 / view.Scale
-                    - (shown.Min.U + shown.Max.U) / 2,
-                    (box.Min.Y + box.Max.Y) / 2 / view.Scale
-                    - (shown.Min.V + shown.Max.V) / 2, 0)
-            DB.Viewport.Create(self.doc, self.sheet.Id, view.Id, middle)
+            # Revit places a view by the middle of all it shows, the
+            # dimensions and the labels too. This moves it so that the
+            # cabinet is in the middle, and the front and the plan line up.
+            box, shown = view.CropBox, view.Outline
+            middle = DB.XYZ(
+                feet(x) - (box.Min.X + box.Max.X) / 2 / view.Scale
+                + (shown.Min.U + shown.Max.U) / 2,
+                feet(y) - (box.Min.Y + box.Max.Y) / 2 / view.Scale
+                + (shown.Min.V + shown.Max.V) / 2, 0)
+            viewport = DB.Viewport.Create(self.doc, sheet.Id, view.Id, middle)
+            # The line under the title, if the project shows one. Revit makes
+            # it as long as the view, and too long for a 3D view with texts.
+            cell = self.cell_of(name)
+            viewport.LabelLineLength = feet(
+                cell.room["left"] + cell.width + cell.room["right"])
 
 
-def make_sheet(doc, placed, title_block, imperial):
-    """Make the sheet for this cabinet, as one Undo. Returns (sheet, True
-    if the views fit on it). If anything goes wrong, nothing is left
+def make_sheets(doc, placed, title_block, imperial):
+    """Make the sheets for this cabinet, as one Undo. Returns (sheets, True
+    if the views fit on them). If anything goes wrong, nothing is left
     behind, and the error goes on to the caller."""
     with revit.TransactionGroup("Cabinet sheet", doc=doc, log_errors=False):
         return SheetBuilder(doc, placed, imperial).build(title_block)
 
 
-def make_again(doc, sheet, imperial):
-    """Bring an old sheet up to date with its cabinet, as one Undo. Returns
-    the same as make_sheet(). If anything goes wrong, the old sheet stays
-    as it was, and the error goes on to the caller."""
-    assembly = doc.GetElement(sheet.AssociatedAssemblyInstanceId)
+def make_again(doc, sheets, imperial):
+    """Bring old sheets up to date with their cabinet, as one Undo. Returns
+    the same as make_sheets(). If anything goes wrong, the old sheets stay
+    as they were, and the error goes on to the caller."""
+    assembly = doc.GetElement(sheets[0].AssociatedAssemblyInstanceId)
     placed = only_member(doc, assembly)
     with revit.TransactionGroup("Cabinet sheet again", doc=doc,
                                 log_errors=False):
-        return SheetBuilder(doc, placed, imperial).rebuild(sheet)
+        return SheetBuilder(doc, placed, imperial).rebuild(sheets)
 
 
 # ---------------------------------------------------------------- checking
 
-def is_out_of_date(sheet, symbol, imperial):
-    """True if a label on this sheet shows another thickness or material
-    than the cabinet has now, or if its arrow ends outside its panel. Then
-    the type has changed since the sheet was made, or the cabinet was
-    moved or turned: Revit leaves the views of an assembly where they were.
+def is_out_of_date(sheets, symbol, imperial):
+    """True if these sheets of a cabinet type should be made again:
+    - they are from before version 0.6, with four drawings, or
+    - a label shows another thickness or material than the cabinet has now,
+      or its arrow ends outside its panel. Then the type has changed since
+      the sheets were made, or the cabinet was moved or turned: Revit leaves
+      the views of an assembly where they were.
 
     Only texts in the form of a label count, such as SHELF (20 MM THICK)
-    or SHELF (20 MM THICK, PLYWOOD). Other texts, and labels the user took
-    away, are fine."""
-    doc = sheet.Document
+    or SHELF (20 MM THICK, PLYWOOD), and in the 3D view only a name such as
+    DOOR. Other texts, and labels the user took away, are fine."""
+    doc = symbol.Document
     counts = millworkrevit.read_type(symbol)
     materials = millworkrevit.read_materials(symbol)
-    # split() and join() put the lines of a label on one line.
-    texts = [" ".join(label[2].split()) for label in
-             cabinet.sheet_labels(*(counts + (imperial, materials)))]
     boxes = cabinet.panel_boxes(*counts)
-    assembly = doc.GetElement(sheet.AssociatedAssemblyInstanceId)
+    # split() and join() put the lines of a label on one line.
+    right_texts = [(view, " ".join(text.split())) for view, text, _box in
+                   cabinet.sheet_labels(*(counts + (imperial, materials)))]
+    assembly = doc.GetElement(sheets[0].AssociatedAssemblyInstanceId)
     to_cabinet = assembly.GetTransform().Inverse
 
-    def is_inside(end, view, panels):
+    def is_inside(end, name, panels):
         """True if this point is in one of the panels, as seen on paper."""
         point = to_cabinet.OfPoint(end)
-        point = [mm * MM_PER_FOOT for mm in (point.X, point.Y, point.Z)]
-        # What the paper shows: y and z in the side section, x and y in
-        # the plan.
-        seen = (1, 2) if view == cabinet.SIDE_VIEW else (0, 1)
-        return any(all(boxes[panel][i][0] <= point[i] <= boxes[panel][i][1]
-                       for i in seen)
-                   for panel in panels if panel in boxes)
+        across, up = cabinet.on_paper(
+            name, [feet_number * MM_PER_FOOT
+                   for feet_number in (point.X, point.Y, point.Z)])
+        for panel in panels:
+            if panel in boxes:
+                (left, right), (low, high) = cabinet.box_on_paper(
+                    name, boxes[panel])
+                if (left - ALMOST <= across <= right + ALMOST
+                        and low - ALMOST <= up <= high + ALMOST):
+                    return True
+        return False
 
-    for view_id in sheet.GetAllPlacedViews():
-        for note in DB.FilteredElementCollector(doc, view_id).OfClass(DB.TextNote):
-            text = " ".join(note.Text.split())
-            for view, _side, part, panels in cabinet.LABELS:
-                if not cabinet.is_label(text, part):
-                    continue
-                if text not in texts or not all(
-                        is_inside(arrow.End, view, panels)
-                        for arrow in note.GetLeaders()):
+    def is_wrong(note, name):
+        """True if this text is a label that is not right any more."""
+        text = " ".join(note.Text.split())
+        if name == V:
+            found = [panels for part, panels, _spot in cabinet.LABELS_3D
+                     if text == part]
+        else:
+            found = [panels for view, part, panels in cabinet.LABELS
+                     if view == name and cabinet.is_label(text, part)]
+        if not found:
+            return False  # some other text
+        return (name, text) not in right_texts or not all(
+            is_inside(arrow.End, name, found[0])
+            for arrow in note.GetLeaders())
+
+    names = dict((title, name) for name, title in TITLES.items())
+    for sheet in sheets:
+        for view in own_views(sheet):
+            title = view.get_Parameter(
+                DB.BuiltInParameter.VIEW_DESCRIPTION).AsString()
+            if title == OLD_TITLE:
+                return True
+            if title in names:
+                notes = DB.FilteredElementCollector(doc, view.Id).OfClass(
+                    DB.TextNote)
+                if any(is_wrong(note, names[title]) for note in notes):
                     return True
     return False

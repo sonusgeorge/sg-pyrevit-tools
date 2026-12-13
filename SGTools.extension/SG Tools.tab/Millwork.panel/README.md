@@ -6,9 +6,9 @@ The start of a set of tools for custom millwork families. It has three buttons:
 
 - **Base Cabinet** makes a base cabinet from separate panels, with 0 to 5 shelves and 0 to 2 doors. The window shows a 3D preview of the cabinet with its dimensions while you type, and you can turn it and zoom in. You can choose a material for the cabinet and one for the doors. The sizes, the materials and the numbers of shelves and doors can be changed later in Revit, and the panels follow.
 - **Cut List** lists the panels to cut, with their material, for the cabinets in a project.
-- **Cabinet Sheet** makes a sheet of a cabinet with four views, dimensions and labels.
+- **Cabinet Sheet** makes one or two sheets of a cabinet with six drawings, dimensions and labels.
 
-**Status:** The newest versions add materials: Base Cabinet 0.9, Cut List 0.2 and Cabinet Sheet 0.5. They were used by hand in Revit 2027. In Revit 2024 they were only tested by a script, with stand-ins for the clicks; earlier versions (Base Cabinet 0.8, Cut List 0.1 and Cabinet Sheet 0.3) were used by hand there. All three buttons are written to be compatible with 2024 to 2027.
+**Status:** The newest versions add materials: Base Cabinet 0.9, Cut List 0.2 and Cabinet Sheet 0.5. They were used by hand in Revit 2027. In Revit 2024 they were only tested by a script, with stand-ins for the clicks; earlier versions (Base Cabinet 0.8, Cut List 0.1 and Cabinet Sheet 0.3) were used by hand there. Cabinet Sheet 0.6, with the sections and the second sheet, was used by hand in Revit 2027, and not tried in Revit 2024 at all. All three buttons are written to be compatible with 2024 to 2027.
 
 ## What the Base Cabinet button does
 
@@ -167,6 +167,7 @@ Good to know:
 
 - Sizes are in mm in a metric project. In an imperial one they are in inches with fractions, such as `23 3/4"`. A size that is not a whole number of 1/32" is written in decimals, such as `23.622"`.
 - A dash under Material means that none was chosen.
+- In the CSV file, a material or type name that starts with `=`, `+`, `-` or `@` gets a `'` in front. Without it, Excel would run the name as a formula.
 - Pieces is for all the listed cabinets of that type together.
 - Length is always the longer side. It says nothing about the direction of the wood grain.
 - The sizes are read from each cabinet's type, so changes made in Edit Type are included. Shelves and doors that are not shown are left out.
@@ -178,20 +179,39 @@ Good to know:
 
 ## What the Cabinet Sheet button does
 
-1. It takes the Base Cabinets you selected. If no Base Cabinet is selected, it asks you to pick them. Cabinets of the same type give one sheet together.
+1. It takes the Base Cabinets you selected. If no Base Cabinet is selected, it asks you to pick them. Cabinets of the same type are drawn once.
 2. If the project has more than one title block, you choose one.
-3. For each type it makes a sheet, and opens the first one. The sheet is named after the type. Its number is the next free one, such as A101.
+3. For each type it makes one or two sheets, and opens the first one. The sheets are named after the type. Their numbers are the next free ones, such as A101 and A102.
 
-| View | Dimensions | Labels |
+| Drawing | Dimensions | Labels |
 | --- | --- | --- |
-| Front | Width, the doors, height, and the toe kick apart from the rest | |
-| Side section | Depth, door thickness, toe kick setback, shelf heights and shelf depth | Top rail, shelf, bottom, toe kick |
-| Plan | Width and depth | Back, side, door |
-| 3D view, at half the scale | | |
+| Front | Width, the doors, height, and the toe kick apart from the rest | Door, toe kick |
+| Plan (from above) | Width, depth, door thickness, and the top rails with the opening between them | Top rail, side, door |
+| 3D view | | Top rail, side, toe kick, door: only the names |
+| Section A (front) | Panel thickness and inside width, and the shelf heights | Top rail, side, shelf, bottom |
+| Section B (side) | Height, depth, door thickness, toe kick setback and shelf depth | Top rail, back, shelf, toe kick |
+| Section C (plan) | Width, depth and door thickness | Back, side, shelf, door |
+
+- The panels that are cut are grey, with thicker lines.
+- Lines A and B in the plan and line C in the front show where the sections are cut. A goes between the two top rails, B through a door and not through the gap between two, and C just above a shelf.
+- With two doors, the front has dashed lines. Their point is at the hinges. One door has none, because the tool does not know its hinge side.
+- The labels stand on the right, between the top and the bottom of the cabinet. The arrows are straight. Only where texts would touch, one moves and its arrow gets a bend. With a long material name on a small sheet, labels can still stick out.
+- In a project in millimetres, the dimensions show tenths of a millimetre if needed.
+- The 3D view is locked, so that nobody turns it away from its labels. To turn it, use Unlock View in the view control bar. The labels do not follow.
 
 A label gives the name of the part, its thickness and its material, such as `SHELF (20 MM THICK, PLYWOOD)`. Without a material it is `SHELF (20 MM THICK)`. On a small sheet the material goes on a line of its own when that allows a larger scale. A long material name can make the drawings smaller.
 
-The scale is the largest at which the four views fit: 1:5, 1:10, 1:20, 1:25 or 1:50. In an imperial project it is 3", 1 1/2", 1", 3/4", 1/2" or 1/4" to the foot. The letters suit the sheet:
+The scale is the largest at which the drawings fit: 1:5, 1:10, 1:20, 1:25 or 1:50. In an imperial project it is 3", 1 1/2", 1", 3/4", 1/2" or 1/4" to the foot. If all six fit on one sheet at that scale, there is one sheet. If not, there are two: the first with the front, the plan and the 3D view, and the second with the sections. The 3D view is half as large if there is no room for more. For a cabinet of 600 x 870 x 560 mm:
+
+| Title block | Sheets | Scale |
+| --- | --- | --- |
+| A0 | 1 | 1:5 |
+| A1 | 2 | 1:5 |
+| A2 | 1 | 1:10 |
+| A3 | 1 | 1:10, and 1:20 for the 3D view |
+| A4 | 2 | 1:20 |
+
+The letters suit the sheet:
 
 | Shorter side of the sheet | Such as | Metric | Imperial |
 | --- | --- | --- | --- |
@@ -206,35 +226,36 @@ A Revit **assembly** holds one or more elements that are built as one item, and 
 
 ### When the cabinet changes
 
-| Change | What happens to the sheet |
+| Change | What happens to the sheets |
 | --- | --- |
-| A size in Edit Type | The dimensions follow. The labels and the frames of the views stay where they were. |
+| A size in Edit Type | The dimensions follow. The labels, the lines and the frames of the views stay where they were. |
 | A material in Edit Type | The views show it. The labels still say the old one. |
-| Another type for that cabinet | Some dimensions are lost, and the sheet keeps its old name. |
+| Another type for that cabinet | Some dimensions are lost, and the sheets keep their old names. |
 | The cabinet is moved or turned | The views stay at the old place. |
 
-Run the button again on that cabinet. It says that the sheet is out of date, with two choices: **Make it again** or **Leave it as it is**.
+Run the button again on that cabinet. It says that the sheets are out of date, with two choices: **Make them again** or **Leave them as they are**. A sheet with four views, from before version 0.6, counts as out of date too.
 
-Making it again replaces the four views of the cabinet. **Anything you added inside those views is lost.** The sheet keeps its number, its title block, and the texts and views of the project you put on it. Other views of the same assembly on that sheet are removed and not made again. One Undo takes it back.
+Making them again replaces the views of the cabinet. **Anything you added inside those views is lost.** The sheets keep their numbers, their title blocks, and the texts and views of the project you put on them. Other views of the same assembly on those sheets are removed and not made again. If a second sheet is needed now, it is added. If it is not needed any more, it is deleted, unless you put something on it. One Undo takes it all back.
 
 Good to know:
 
-- A type that has a sheet does not get a second one. That sheet opens instead.
+- A type that has sheets that are up to date does not get more. The first of them opens instead.
 - The tool adds its own text and dimension style to the project, such as `Cabinet Sheet 5 mm`. If you change the size in those styles, the next sheets use it. Your own styles stay the same.
-- A change from 1 door to 2 is not noticed as out of date. After that, click the cabinet, click **Disassemble**, and run the button again. Disassemble deletes the sheet and its views, with all you added to them. The cabinet stays.
-- Deleting only the sheet leaves its four views in the project.
+- A sheet that you add to the assembly yourself counts as one of its sheets if it has a view of the assembly on it.
+- A change from 1 door to 2 is not noticed as out of date. After that, click the cabinet, click **Disassemble**, and run the button again. Disassemble deletes the sheets and the views, with all you added to them. The cabinet stays.
+- Deleting only a sheet leaves its views in the project.
 - A cabinet in a group, or in an assembly with other elements, can't be used.
-- If the views do not fit at the smallest scale, the sheet is made anyway, and the tool tells you to use a larger title block.
+- If the drawings do not fit at the smallest scale, the sheets are made anyway, and the tool tells you to use a larger title block.
 
 ## How the code works
 
 | File | What it does |
 | --- | --- |
-| `lib/sgtools/cabinet.py` | The maths, in plain Python without Revit. It reads and checks the sizes. Five lists describe the cabinet: `PLANES`, where each reference plane is measured from another plane, `PANELS`, `SHELVES` and `DOORS`, where each one lies between six planes, and `FORMULAS`, which space the shelves and size the doors. `cut_list` works out the parts to cut from the same lists, and `CUT_PARTS` gives them their names. `panel_material` says which panel gets which material. `dimensions` says which dimensions the 3D preview has, and along which edges of the cabinet they can be drawn. `sheet_dimensions` and `sheet_labels` say which dimensions and labels go in which view of the sheet, and what they should show. |
+| `lib/sgtools/cabinet.py` | The maths, in plain Python without Revit. It reads and checks the sizes. Five lists describe the cabinet: `PLANES`, where each reference plane is measured from another plane, `PANELS`, `SHELVES` and `DOORS`, where each one lies between six planes, and `FORMULAS`, which space the shelves and size the doors. `cut_list` works out the parts to cut from the same lists, and `CUT_PARTS` gives them their names. `panel_material` says which panel gets which material. `dimensions` says which dimensions the 3D preview has, and along which edges of the cabinet they can be drawn. `sheet_dimensions` and `sheet_labels` say which dimensions and labels go in which view of the sheets, and what they should show. `section_cuts`, `cut_marks` and `opening_lines` say where the sections are cut and which lines are drawn, and `on_paper` where a point of the cabinet is in a view. |
 | `lib/sgtools/boxview.py` | The maths of looking at boxes from any side, in plain Python: where a point lands on the picture, which panel to draw first, so that the nearer ones cover the others, and where a dimension is never in front of the cabinet. |
 | `lib/sgtools/preview.py` | Draws the boxes and dimensions in the window, and turns, zooms and moves them with the mouse. It knows nothing about cabinets, so other tools can use it. |
 | `lib/sgtools/millworkrevit.py` | The Revit side. It turns the lists into parameters, formulas, reference planes, labelled dimensions and solids, and locks every face to its plane. It also saves, checks and loads the family file, and makes a type for each size and material. It finds the materials of the project and adds new ones. For the cut list and the sheet, it finds the placed cabinets and reads their types. |
-| `lib/sgtools/sheetrevit.py` | Makes the sheet: the assembly, the views, the dimensions, the labels, and their places on the paper. It tries the labels in two ways and takes the one with the larger drawings. It compares each dimension with the size it should show, and undoes the sheet if one is wrong. It also finds out whether a sheet is out of date, and makes it again. |
+| `lib/sgtools/sheetrevit.py` | Makes the sheets: the assembly, the views, the dimensions, the labels, and their places on the paper. `choose_layout` tries one sheet and two sheets at each scale, the largest scale first. `arrange` gives each label a height at which its arrow can be straight. It compares each dimension with the size it should show, and undoes the sheets if one is wrong. It also finds out whether sheets are out of date, and makes them again. |
 | `Base Cabinet.pushbutton/BaseCabinetWindow.xaml` | The layout of the window. |
 | `Base Cabinet.pushbutton/script.py` | The button. It shows the window, draws the preview again after each change, asks the questions, and calls the other files in order. |
 | `Cut List.pushbutton/script.py` | The button. It finds the cabinets, shows the tables and saves the CSV file. |
@@ -297,13 +318,13 @@ For the 3D preview in the Base Cabinet window:
 
 For Cabinet Sheet:
 
-39. Select a cabinet and click the button. A sheet with four views should open. Compare the dimensions with the sizes of the type.
+39. Select a cabinet and click the button. The first sheet should open. With an A1 title block there should be two, with six drawings together. Compare the dimensions with the sizes of the type.
 40. Select nothing and click it. A teal banner should ask for cabinets. Only base cabinets and their assemblies should be clickable. Esc stops the tool.
-41. Select two cabinets of one new type and one of another. There should be two new sheets, each with its own number.
-42. Change Height in Edit Type and run it on that cabinet. It should say that the sheet is out of date. Make it again: the sheet should show the new height, with each arrow in its own part.
-43. Move that cabinet and run it again. Choose Leave it as it is: only the sheet should open. Run it once more and make it again.
+41. Select two cabinets of one new type and one of another. Each type should get its own sheets, each with its own number.
+42. Change Height in Edit Type and run it on that cabinet. It should say that the sheets are out of date. Make them again: they should show the new height, with each arrow in its own part.
+43. Move that cabinet and run it again. Choose Leave them as they are: only the first sheet should open. Run it once more and make them again.
 44. Write a text on the sheet and another one inside a view, change a size, and make the sheet again. The text on the sheet should stay, the other one should be gone. One Undo should bring it back.
-45. Open the side section, stay in it, change a size and make the sheet again. The sheet should open.
+45. Open the second sheet, stay in it, change a size and make the sheets again. The first sheet should open. Do the same from inside a section view.
 46. Run it in an imperial project. The labels should look like `SHELF (3/4" THICK)`.
 47. Run it in a project without a title block, and with a family open in the family editor. Each should give a message.
 48. Select a cabinet that has a sheet and run Cut List. The cabinet should be listed.
@@ -321,7 +342,18 @@ For materials (an update of a project with an earlier family comes first):
 57. Change Cabinet Material in Edit Type and run Cabinet Sheet again. It should say that the sheet is out of date. Make it again: the labels should say the new material.
 58. Run Base Cabinet with the save folder of an earlier version, in a new project. It should say that the file has no materials, and offer to make a new one.
 
+For the sections and the second sheet (Cabinet Sheet 0.6):
+
+59. Look at the sections on the paper. The panels that are cut should be grey with thicker lines, and the arrows straight.
+60. In section B the shelf depth should show a decimal, such as 528.3.
+61. With two doors, the front should have dashed lines with their points at the outer sides. With one door there should be none.
+62. Run it on a cabinet that has a sheet with four views from an earlier version. It should say that the sheet is out of date. Make it again: there should be six drawings, and the old sheet should keep its number.
+63. With an A3 title block, all six drawings of a 600 wide cabinet should be on one sheet.
+64. Make a cabinet with two sheets much smaller, such as 300 x 500 x 300, and make the sheets again on A1. One sheet should be left.
+
 In Revit 2027, steps 49 to 52 and 55 to 57 were done by hand (in step 55 the saved file was not checked). The question about the old family file (step 58) came in the project of step 49. Steps 53 and 54 were only run by a script, and in Revit 2024 so were all of them except step 58, which was not run there.
+
+Cabinet Sheet 0.6 was used by hand in Revit 2027. Also in Revit 2027, a script with stand-ins for the clicks made sheets on A0 to A4, made them again, and tried an imperial project.
 
 With Cabinet Sheet 0.4, step 42 was done in Revit 2027. With version 0.3, step 39 was done in Revit 2024 and 2027. Making sheets, making them again (also after moving or turning the cabinet) and an imperial project were tested in Revit 2027 by a script, with stand-ins for the clicks.
 
@@ -339,6 +371,6 @@ With Base Cabinet 0.6, these were done in Revit 2024 and 2027: updating a projec
 - **"The Metric Casework template was not found":** check File > Options > File Locations > Default path for family template files.
 - **"The family could not be made":** click Show details. The usual cause is a save folder that can't be written to. Pick another one with Change.
 - **"The file could not be saved" (Cut List):** the old file is usually still open in Excel. Close it there and run the button again.
-- **A cabinet "has no sheet, because something went wrong" or a sheet "was not made again" (Cabinet Sheet):** click Show details for the reason. Nothing was changed for that cabinet.
+- **A cabinet "has no sheet, because something went wrong", or "the old drawings are still there, because something went wrong" (Cabinet Sheet):** click Show details for the reason. Nothing was changed for that cabinet.
 - **Revit says "References ... are no longer parallel" while the family is updated:** this was seen when the parts of a family had other internal numbers than the family in the project. It may still happen in a project with cabinet sheets that was made in an older Revit and then upgraded, which was not tested. Click Cancel, and keep that project on its old family.
 - **"The family file is open in Revit":** save and close `Base Cabinet.rfa`, then run the button again.

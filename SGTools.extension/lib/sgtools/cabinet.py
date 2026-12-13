@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """The maths of a base cabinet: reading its sizes, checking them, where
-each panel goes, what it is made of, the cut list, and the dimensions of
-the 3D picture and of the cabinet sheet, with its labels.
+each panel goes, what it is made of, the cut list, the dimensions of the
+3D picture, and what is drawn and written on the cabinet sheet.
 
 Plain Python with no Revit, so it can be checked outside Revit and moved
 to C# later. Every size here is in millimetres. millworkrevit.py turns
@@ -480,8 +480,22 @@ def dimensions(base_cabinet):
 
 # ---------------------------------------------------------------- the sheet
 
-# The views on a cabinet sheet that get dimensions. The 3D view has none.
-FRONT_VIEW, SIDE_VIEW, PLAN_VIEW = "front", "side", "plan"
+# The six drawings of a cabinet. The front and the plan look at it from
+# outside, and the plan looks down from above. Each section is cut: A from
+# side to side and seen from the front, B from front to back and seen from
+# the right, C level and seen from above.
+FRONT_VIEW, PLAN_VIEW, VIEW_3D = "front", "plan", "3d"
+SECTION_A, SECTION_B, SECTION_C = "section a", "section b", "section c"
+
+# What runs across the paper in each flat drawing, and what runs up it. The
+# numbers are directions: x is 0, y is 1, z is 2.
+ON_PAPER = {
+    FRONT_VIEW: (0, 2),
+    SECTION_A: (0, 2),
+    SECTION_B: (1, 2),
+    PLAN_VIEW: (0, 1),
+    SECTION_C: (0, 1),
+}
 
 
 def outside(sizes, shelf_count, door_count):
@@ -492,15 +506,98 @@ def outside(sizes, shelf_count, door_count):
              max(box[along][1] for box in boxes)) for along in (0, 1, 2)]
 
 
+def on_paper(view, point):
+    """Where a point (x, y, z) of the cabinet is in a drawing, as (across,
+    up). It is in mm of the cabinet, so before the scale."""
+    if view != VIEW_3D:
+        across, up = ON_PAPER[view]
+        return point[across], point[up]
+    # The 3D view looks from above the front right corner, the same angle
+    # to all three directions. This is the usual sum for such a picture.
+    x, y, z = point
+    return ((x + y) * math.sqrt(1.0 / 2),
+            z * math.sqrt(2.0 / 3) + (y - x) * math.sqrt(1.0 / 6))
+
+
+def box_on_paper(view, box):
+    """The space that a box [(x, x), (y, y), (z, z)] takes in a drawing:
+    [(left, right), (bottom, top)]. In mm, like on_paper()."""
+    corners = [on_paper(view, (x, y, z))
+               for x in box[0] for y in box[1] for z in box[2]]
+    return [(min(places), max(places)) for places in zip(*corners)]
+
+
+# ------------------------------------------------ where the sections are cut
+
+def section_cuts(sizes, shelf_count, door_count):
+    """Where each section is cut, in mm: {section: y, x or z}.
+
+    A (a y) goes between the two top rails. B (an x) goes a little left of
+    the middle, so that it cuts a door and not the gap between two doors.
+    C (a z) goes half way between a shelf and what is above it, so that you
+    look down on that shelf. It takes the shelf nearest below the middle of
+    the cabinet, or else the lowest one."""
+    shelf_count = shown(shelf_count, MAX_SHELVES)
+    positions = plane_positions(sizes, shelf_count, door_count)
+    below, above = "Bottom Panel Top", "Rail Underside"
+    if shelf_count:
+        number = max(1, shelf_count // 2)
+        below = "Shelf {0} Top".format(number)
+        if number < shelf_count:
+            above = "Shelf {0} Bottom".format(number + 1)
+    return {
+        SECTION_A: (positions["Front Rail Rear"]
+                    + positions["Back Rail Front"]) / 2.0,
+        SECTION_B: -sizes[WIDTH] / 10.0,
+        SECTION_C: (positions[below] + positions[above]) / 2.0,
+    }
+
+
+def cut_marks(sizes, shelf_count, door_count):
+    """The lines that show where the sections are cut: a list of (view,
+    letter, start, end). 'view' is the drawing the line goes in. 'start' and
+    'end' are points (x, y, z) on the outside of the cabinet."""
+    (left, right), (front, back), _height = outside(
+        sizes, shelf_count, door_count)
+    cuts = section_cuts(sizes, shelf_count, door_count)
+    y, x, z = cuts[SECTION_A], cuts[SECTION_B], cuts[SECTION_C]
+    return [
+        (PLAN_VIEW, "A", (left, y, 0), (right, y, 0)),
+        (PLAN_VIEW, "B", (x, front, 0), (x, back, 0)),
+        (FRONT_VIEW, "C", (left, 0, z), (right, 0, z)),
+    ]
+
+
+def opening_lines(sizes, shelf_count, door_count):
+    """The dashed lines in the front view that show how the doors open: a
+    list of (start, end), both points (x, y, z). On each door two lines
+    come together at the side with the hinges.
+
+    Two doors have their hinges on the outside. For one door there are no
+    lines, because the cabinet does not know which side its hinges are."""
+    if shown(door_count, MAX_DOORS) < 2:
+        return []
+    boxes = panel_boxes(sizes, shelf_count, door_count)
+    lines = []
+    for name, hinge, opens in [("Door 1", 0, 1), ("Door 2", 1, 0)]:
+        sides, (front, _back), (bottom, top) = boxes[name]
+        point = (sides[hinge], front, (bottom + top) / 2.0)
+        for corner in (bottom, top):
+            lines.append(((sides[opens], front, corner), point))
+    return lines
+
+
+# ------------------------------------------------ dimensions
+
 def sheet_dimensions(sizes, shelf_count, door_count):
     """The dimension lines of a cabinet sheet: a list of (view, side, row,
     planes, values).
 
     'side' is the side of the cabinet the line is drawn on: "below",
-    "above", "left" or "right". 'row' is 1 for the line nearest to the
-    cabinet, 2 for the next one out. 'planes' are the planes the line
-    measures between, in order. 'values' are the sizes it should show, in
-    mm, one for each step from a plane to the next."""
+    "above" or "left". The right is for the labels. 'row' is 1 for the line
+    nearest to the cabinet, 2 for the next one out. 'planes' are the planes
+    the line measures between, in order. 'values' are the sizes it should
+    show, in mm, one for each step from a plane to the next."""
     shelf_count = shown(shelf_count, MAX_SHELVES)
     door_count = shown(door_count, MAX_DOORS)
 
@@ -517,16 +614,22 @@ def sheet_dimensions(sizes, shelf_count, door_count):
         (FRONT_VIEW, "below", [LEFT, RIGHT]),
         (FRONT_VIEW, "left", [FLOOR, "Box Bottom", TOP]),
         (FRONT_VIEW, "left", [FLOOR, TOP]),
-        (SIDE_VIEW, "below", door_face + [FRONT, REAR]),
-        (SIDE_VIEW, "below", [FRONT, "Toe Kick Front"]),
         (PLAN_VIEW, "above", [LEFT, RIGHT]),
-        (PLAN_VIEW, "left", [FRONT, REAR]),
+        (PLAN_VIEW, "left", [FRONT, "Front Rail Rear", "Back Rail Front",
+                             "Back Panel Front"]),
+        (PLAN_VIEW, "left", door_face + [FRONT, REAR]),
+        (SECTION_A, "below", [LEFT, "Left Side Inner", "Right Side Inner",
+                              RIGHT]),
+        (SECTION_A, "left", [FLOOR, "Box Bottom"] + shelf_bottoms + [TOP]),
+        (SECTION_B, "below", door_face + [FRONT, REAR]),
+        (SECTION_B, "below", [FRONT, "Toe Kick Front"]),
+        (SECTION_B, "left", [FLOOR, TOP]),
+        (SECTION_C, "above", [LEFT, RIGHT]),
+        (SECTION_C, "left", door_face + [FRONT, REAR]),
     ]
     if shelf_count:
-        lines.append((SIDE_VIEW, "right",
-                      ["Box Bottom"] + shelf_bottoms + [TOP]))
         # How deep a shelf is
-        lines.append((SIDE_VIEW, "above", ["Shelf Front", "Back Panel Front"]))
+        lines.append((SECTION_B, "above", ["Shelf Front", "Back Panel Front"]))
 
     positions = plane_positions(sizes, shelf_count, door_count)
     found = []
@@ -549,18 +652,42 @@ def sheet_dimensions(sizes, shelf_count, door_count):
     return found
 
 
-# The labels on the sheet: (view, side of the cabinet the text stands on,
-# text, the panels it can point at). It points at the first of them that
-# the cabinet has. So of the shelves only the lowest gets a label, and of
-# the doors the one nearest to the text.
+# ------------------------------------------------ labels
+
+# The labels in the flat drawings: (view, text, the panels it can point at).
+# The texts all stand on the right of the cabinet. Of the panels that the
+# cabinet has, the label points at the middle one, and of two at the first.
+# So it takes the middle shelf, and the door nearest to the text.
+ALL_SHELVES = [shelf[0] for shelf in SHELVES]
 LABELS = [
-    (SIDE_VIEW, "left", "TOP RAIL", ["Front Rail"]),
-    (SIDE_VIEW, "left", "SHELF", ["Shelf 1"]),
-    (SIDE_VIEW, "left", "BOTTOM", ["Bottom"]),
-    (SIDE_VIEW, "left", "TOE KICK", ["Toe Kick Front"]),
-    (PLAN_VIEW, "right", "BACK", ["Back Panel"]),
-    (PLAN_VIEW, "right", "SIDE", ["Right Side"]),
-    (PLAN_VIEW, "right", "DOOR", ["Door 2", "Door 1"]),
+    (FRONT_VIEW, "DOOR", ["Door 2", "Door 1"]),
+    (FRONT_VIEW, "TOE KICK", ["Toe Kick Front"]),
+    (PLAN_VIEW, "TOP RAIL", ["Back Rail"]),
+    (PLAN_VIEW, "SIDE", ["Right Side"]),
+    (PLAN_VIEW, "DOOR", ["Door 2", "Door 1"]),
+    (SECTION_A, "TOP RAIL", ["Back Rail"]),
+    (SECTION_A, "SIDE", ["Right Side"]),
+    (SECTION_A, "SHELF", ALL_SHELVES),
+    (SECTION_A, "BOTTOM", ["Bottom"]),
+    (SECTION_B, "TOP RAIL", ["Back Rail"]),
+    (SECTION_B, "BACK", ["Back Panel"]),
+    (SECTION_B, "SHELF", ALL_SHELVES),
+    (SECTION_B, "TOE KICK", ["Toe Kick Back"]),
+    (SECTION_C, "BACK", ["Back Panel"]),
+    (SECTION_C, "SIDE", ["Right Side"]),
+    (SECTION_C, "SHELF", ALL_SHELVES),
+    (SECTION_C, "BOTTOM", ["Bottom"]),
+    (SECTION_C, "DOOR", ["Door 2", "Door 1"]),
+]
+
+# The labels in the 3D view have only a name. There a panel is partly
+# hidden behind others, so each label has its own spot on its panel: how
+# far along x, y and z, from 0 (left, front, bottom) to 1.
+LABELS_3D = [
+    ("TOP RAIL", ["Back Rail"], (0.93, 0.5, 1)),
+    ("SIDE", ["Right Side"], (1, 0.65, 0.5)),
+    ("TOE KICK", ["Toe Kick Right End"], (1, 0.8, 0.5)),
+    ("DOOR", ["Door 2", "Door 1"], (0.99, 0, 0.02)),
 ]
 
 
@@ -583,15 +710,21 @@ def is_label(text, part):
                     text) is not None
 
 
+def panel_for(names, boxes):
+    """The panel a label points at: the middle one of these that the
+    cabinet has, or the first of two. None if it has none of them."""
+    names = [name for name in names if name in boxes]
+    return names[(len(names) - 1) // 2] if names else None
+
+
 def sheet_labels(sizes, shelf_count, door_count, imperial, materials=None,
                  own_line=False):
-    """The labels of a cabinet sheet: a list of (view, side, text, point).
+    """The labels of a cabinet sheet: a list of (view, text, box).
 
-    'text' is made by label_text. 'point' is where the arrow ends, in mm:
-    (x, y, z). It is inside the panel: half way up on the paper, and a
-    quarter of the way in from the side the text stands on. A part the
-    cabinet does not have gets no label. Without 'materials' the labels
-    show only the thickness."""
+    'box' is where the arrow may end: [(x, x), (y, y), (z, z)] in mm. In a
+    flat drawing that is the whole panel, and in the 3D view one spot on
+    it. A part the cabinet does not have gets no label. Without 'materials'
+    the labels show only the thickness."""
     boxes = panel_boxes(sizes, shelf_count, door_count)
     thin_in = {}  # {panel name: the direction it is thin in}
     for _part, thin, names in CUT_PARTS:
@@ -599,24 +732,24 @@ def sheet_labels(sizes, shelf_count, door_count, imperial, materials=None,
             thin_in[name] = thin
 
     found = []
-    for view, side, part, names in LABELS:
-        names = [name for name in names if name in boxes]
-        if not names:
+    for view, part, names in LABELS:
+        panel = panel_for(names, boxes)
+        if panel is None:
             continue
-        box = boxes[names[0]]
-        first, last = box["xyz".index(thin_in[names[0]])]
+        if view == SECTION_C and panel == "Bottom" and shelf_count > 0:
+            continue  # a shelf lies over it
+        first, last = boxes[panel]["xyz".index(thin_in[panel])]
         text = label_text(part, last - first,
-                          panel_material(names[0], materials or {}),
+                          panel_material(panel, materials or {}),
                           imperial, own_line)
-
-        point = [(start + end) / 2.0 for start, end in box]
-        # Left to right on the paper is y in the side section, from front
-        # to back, and x in the others.
-        across = 1 if view == SIDE_VIEW else 0
-        start, end = box[across]
-        quarter = (end - start) / 4.0
-        point[across] = start + quarter if side == "left" else end - quarter
-        found.append((view, side, text, tuple(point)))
+        found.append((view, text, boxes[panel]))
+    for part, names, spot in LABELS_3D:
+        panel = panel_for(names, boxes)
+        if panel is None:
+            continue
+        place = [first + share * (last - first)
+                 for share, (first, last) in zip(spot, boxes[panel])]
+        found.append((VIEW_3D, part, [(mm, mm) for mm in place]))
     return found
 
 
