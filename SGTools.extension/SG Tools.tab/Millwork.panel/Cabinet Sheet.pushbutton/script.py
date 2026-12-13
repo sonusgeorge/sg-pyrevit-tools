@@ -5,8 +5,8 @@ What it does:
 Makes one sheet for each Base Cabinet type you select, with a
 front view, a side section, a plan and a 3D view. The first three
 get dimensions. The side section and the plan also get labels with
-the name and the thickness of each part. The sheet is named after
-the type and opens when it is ready.
+the name, the thickness and the material of each part. The sheet is
+named after the type and opens when it is ready.
 ____________________________________________________________________
 How to use:
 1. Select the base cabinets, or select nothing and pick them after
@@ -27,8 +27,11 @@ Good to know:
   A1 and 7 on A0, or 3/32" to 1/4" in an imperial project. For that
   the tool adds its own text and dimension style to the project,
   such as Cabinet Sheet 5 mm. Change those to change all its sheets.
+- A part without a material shows only its thickness. Choose the
+  materials in the Base Cabinet window, or later in Edit Type.
 - If you change the sizes of the type, the dimensions follow, but
-  the labels, the view frames and the sheet's name do not.
+  the labels, the view frames and the sheet's name do not. A new
+  material does not change the labels either.
 - If you move or turn the cabinet that has the sheet, its views
   stay behind. Make the sheet when the cabinet is in its place.
 - A type that has a sheet does not get a second one. That sheet
@@ -43,7 +46,7 @@ Good to know:
 - A cabinet in a group can't be used.
 - One Undo takes back one sheet.
 ____________________________________________________________________
-Version 0.4 (December 2026). Tested in Revit 2027. Version 0.3 was
+Version 0.5 (December 2026). Tested in Revit 2027. Version 0.3 was
 also run in Revit 2024."""
 __title__ = "Cabinet\nSheet"
 __author__ = "Sonu George"

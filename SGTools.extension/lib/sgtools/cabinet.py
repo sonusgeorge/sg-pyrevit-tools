@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """The maths of a base cabinet: reading its sizes, checking them, where
-each panel goes, the cut list, and the dimensions of the 3D picture and
-of the cabinet sheet, with its labels.
+each panel goes, what it is made of, the cut list, and the dimensions of
+the 3D picture and of the cabinet sheet, with its labels.
 
 Plain Python with no Revit, so it can be checked outside Revit and moved
 to C# later. Every size here is in millimetres. millworkrevit.py turns
@@ -95,6 +95,26 @@ MAX_MM = 3000.0
 # Sums of decimals can end a hair off, such as 1681.0800000001. Sizes
 # closer together than this count as equal.
 SAME_MM = 0.001
+
+
+# ---------------------------------------------------------------- materials
+
+# The two materials of a cabinet: (name of its box in the window, family
+# parameter). The doors have their own, and all the other panels share
+# one. In this file a material is only its name. The materials of a
+# cabinet are {family parameter: name}, with "" where none was chosen.
+CABINET_MATERIAL = "Cabinet Material"
+DOOR_MATERIAL = "Door Material"
+MATERIAL_FIELDS = [
+    ("cabinet_material", CABINET_MATERIAL),
+    ("door_material", DOOR_MATERIAL),
+]
+
+# What the window shows for "no material".
+NO_MATERIAL = "None"
+
+# Revit does not accept these in the name of a material.
+NOT_IN_NAMES = "\\:{}[]|;<>?`~"
 
 
 # ---------------------------------------------------------------- formulas
@@ -343,6 +363,19 @@ def panel_boxes(sizes, shelf_count, door_count):
     return boxes
 
 
+def material_parameter(panel):
+    """The family parameter that holds the material of this panel."""
+    if panel in [door[0] for door in DOORS]:
+        return DOOR_MATERIAL
+    return CABINET_MATERIAL
+
+
+def panel_material(panel, materials):
+    """The name of the material this panel is made of, or "" if it has
+    none. 'materials' is {family parameter: name}."""
+    return materials.get(material_parameter(panel), "")
+
+
 # ---------------------------------------------------------------- the cut list
 
 # The parts of the cut list: (its name there, the direction it is thin
@@ -395,6 +428,16 @@ def cut_list(sizes, shelf_count, door_count, cabinets=1):
             rows.append((part, pieces * cabinets) + size)
             sizes_found = others
     return rows
+
+
+def part_material(part, materials):
+    """The name of the material of a part in the cut list, such as "Side",
+    or "" if it has none. The panels of one part all have the same
+    material, so it looks at the first of them."""
+    for name, _thin, panels in CUT_PARTS:
+        if name == part:
+            return panel_material(panels[0], materials)
+    return ""
 
 
 # ---------------------------------------------------------------- the 3D picture
@@ -521,14 +564,34 @@ LABELS = [
 ]
 
 
-def sheet_labels(sizes, shelf_count, door_count, imperial):
+def label_text(part, thickness, material, imperial, own_line=False):
+    """The text of a label. It has two lines, the part and its thickness
+    in brackets: SHELF and (20 MM THICK). A material goes in the same
+    brackets: (20 MM THICK, PLYWOOD). With own_line=True the material
+    starts a third line, which makes the label narrower."""
+    inside = "{0}{1} THICK".format(cut_text(thickness, imperial),
+                                   "" if imperial else " MM")
+    if material:
+        inside += ("," + ("\n" if own_line else " ") + material.upper())
+    return part + "\n(" + inside + ")"
+
+
+def is_label(text, part):
+    """True if this text is a label of this part, with any thickness and
+    any material. The text must be on one line."""
+    return re.match(re.escape(part) + r" \([^()]+ THICK(, .+)?\)$",
+                    text) is not None
+
+
+def sheet_labels(sizes, shelf_count, door_count, imperial, materials=None,
+                 own_line=False):
     """The labels of a cabinet sheet: a list of (view, side, text, point).
 
-    'text' has two lines: the part, and its thickness in brackets, such
-    as SHELF and (20 MM THICK). 'point' is where the arrow ends, in mm:
-    (x, y, z). It is inside the panel: half
-    way up on the paper, and a quarter of the way in from the side the
-    text stands on. A part the cabinet does not have gets no label."""
+    'text' is made by label_text. 'point' is where the arrow ends, in mm:
+    (x, y, z). It is inside the panel: half way up on the paper, and a
+    quarter of the way in from the side the text stands on. A part the
+    cabinet does not have gets no label. Without 'materials' the labels
+    show only the thickness."""
     boxes = panel_boxes(sizes, shelf_count, door_count)
     thin_in = {}  # {panel name: the direction it is thin in}
     for _part, thin, names in CUT_PARTS:
@@ -542,8 +605,9 @@ def sheet_labels(sizes, shelf_count, door_count, imperial):
             continue
         box = boxes[names[0]]
         first, last = box["xyz".index(thin_in[names[0]])]
-        text = "{0}\n({1}{2} THICK)".format(
-            part, cut_text(last - first, imperial), "" if imperial else " MM")
+        text = label_text(part, last - first,
+                          panel_material(names[0], materials or {}),
+                          imperial, own_line)
 
         point = [(start + end) / 2.0 for start, end in box]
         # Left to right on the paper is y in the side section, from front
@@ -604,6 +668,25 @@ def read_count(text, most):
     for count in range(most + 1):
         if text == str(count):
             return count
+    return None
+
+
+def read_material(text):
+    """A typed or chosen material name without the spaces around it, or ""
+    for no material: an empty box, or "None"."""
+    text = text.strip()
+    if text.lower() == NO_MATERIAL.lower():
+        return ""
+    return text
+
+
+def find_name(wanted, names):
+    """The name in 'names' that is the same as 'wanted', or None. Capitals
+    don't count, because to Revit "plywood" and "Plywood" are the same
+    name."""
+    for name in names:
+        if name.strip().lower() == wanted.strip().lower():
+            return name
     return None
 
 
@@ -678,13 +761,15 @@ def most_text(mm, imperial):
 class BaseCabinet(object):
     """A base cabinet whose sizes have been checked.
     'sizes' is {family parameter: mm}. 'shelf_count' and 'door_count' are
-    whole numbers. 'imperial' only decides how its type name is written."""
+    whole numbers. 'imperial' only decides how its type name is written.
+    'materials' is {family parameter: name of the material, or ""}."""
 
-    def __init__(self, sizes, shelf_count, door_count, imperial):
+    def __init__(self, sizes, shelf_count, door_count, imperial, materials):
         self.sizes = sizes
         self.shelf_count = shelf_count
         self.door_count = door_count
         self.imperial = imperial
+        self.materials = materials
 
     def type_name(self):
         """The name of its type in Revit: "W600 H870 D560 S1 DR2", or
@@ -708,10 +793,11 @@ class BaseCabinet(object):
 def check(texts, imperial):
     """Check what was typed in the window.
 
-    'texts' is {box name: text} for every box in FIELDS, and for the
-    boxes "shelf_count" and "door_count".
-    Returns (cabinet, None) when every size is fine, or
-    (None, (box name, message)) for the first size that is not."""
+    'texts' is {box name: text} for every box in FIELDS and in
+    MATERIAL_FIELDS, and for the boxes "shelf_count" and "door_count".
+    A material that is not in 'texts' counts as none.
+    Returns (cabinet, None) when everything is fine, or
+    (None, (box name, message)) for the first box that is not."""
     sizes = dict(FIXED)
     if imperial:
         sizes[DOOR_GAP] = IMPERIAL_DOOR_GAP
@@ -775,4 +861,13 @@ def check(texts, imperial):
     if door_width(sizes, door_count) < MIN_MM:
         return None, ("door_count", "{0} can be at most 1 at this width."
                                     .format(DOOR_COUNT))
-    return BaseCabinet(sizes, shelf_count, door_count, imperial), None
+
+    materials = {}
+    for key, parameter in MATERIAL_FIELDS:
+        name = read_material(texts.get(key, ""))
+        if any(letter in NOT_IN_NAMES for letter in name):
+            return None, (key, "{0} can't have any of these in its name: {1}"
+                               .format(parameter, " ".join(NOT_IN_NAMES)))
+        materials[parameter] = name
+    return (BaseCabinet(sizes, shelf_count, door_count, imperial, materials),
+            None)

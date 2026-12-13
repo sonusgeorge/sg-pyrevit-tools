@@ -6,16 +6,19 @@ Makes a Casework family called "Base Cabinet" from ten panels: the
 sides, bottom, top rails, back and toe kick, with 0 to 5 shelves
 and 0 to 2 doors. Each size you ask for becomes a type of that
 family, such as "W600 H870 D560 S1 DR2" (1 shelf, 2 doors), with
-inches in an imperial project. You can change the sizes, Shelf
-Count and Door Count later in Edit Type.
+inches in an imperial project. You can choose a material for the
+cabinet and one for the doors. All of it can be changed later in
+Edit Type.
 ____________________________________________________________________
 How to use:
 1. Open a floor plan and click this button.
 2. Type the sizes and how many shelves and doors. The picture
-   shows the cabinet while you type. Click Create.
-3. The first time, pick the folder to save the family in. The
+   shows the cabinet while you type.
+3. Choose the materials below the picture, or leave them at None.
+   Click Create.
+4. The first time, pick the folder to save the family in. The
    Change button in the window picks another one.
-4. Click to place the cabinet. Press Esc when done.
+5. Click to place the cabinet. Press Esc when done.
 ____________________________________________________________________
 Good to know:
 - A plain number is in the project's unit: mm in a metric project,
@@ -29,13 +32,18 @@ Good to know:
 - The shelves are evenly spaced.
 - The doors stand in front of the box. Depth is the size without
   them.
+- You can type a material that is not in the list. The window then
+  says "new", and Create adds it to the project in plain grey.
+- Same size, other material: the tool asks whether to change that
+  type or to make another one, with (2) at the end of its name.
 - Changing a type changes every cabinet of that type.
 - The family file is made once for each Revit version, then used
   again in other projects. If you changed it by hand, the tool asks
   before it uses or replaces it.
 - Shift+click to make the family file again.
 ____________________________________________________________________
-Version 0.8 (December 2026). Tested in Revit 2024 and 2027."""
+Version 0.9 (December 2026). Tested in Revit 2027. Version 0.8 was
+also tested in Revit 2024."""
 __title__ = "Base\nCabinet"
 __author__ = "Sonu George"
 
@@ -43,10 +51,13 @@ import os
 
 import clr
 
-# Visibility (shown or collapsed) is part of WPF. IronPython can only
+# These are parts of WPF, which makes the window. IronPython can only
 # import from a .NET library after AddReference has loaded it.
 clr.AddReference("PresentationCore")
+clr.AddReference("PresentationFramework")
 from System.Windows import Visibility
+from System.Windows.Controls import TextBox, TextChangedEventHandler
+from System.Windows.Controls.Primitives import TextBoxBase
 
 from pyrevit import revit, DB, forms, script, EXEC_PARAMS
 from Autodesk.Revit.Exceptions import InvalidOperationException
@@ -112,16 +123,18 @@ def pick_folder(owner=None):
 # ---------------------------------------------------------------- the window
 
 class BaseCabinetWindow(forms.WPFWindow):
-    """Asks for the cabinet's sizes, shelves and doors. After it closes,
-    'result' is a cabinet.BaseCabinet, or None if it was cancelled.
-    'imperial' is True if a plain number means inches, False for mm."""
+    """Asks for the cabinet's sizes, shelves, doors and materials. After it
+    closes, 'result' is a cabinet.BaseCabinet, or None if it was cancelled.
+    'imperial' is True if a plain number means inches, False for mm.
+    'material_names' are the materials the project has."""
 
-    def __init__(self, imperial):
+    def __init__(self, imperial, material_names):
         # Load the shared SG Tools look first, then this window's layout.
         self.merge_resource_dict(STYLES)
         forms.WPFWindow.__init__(self, "BaseCabinetWindow.xaml")
         self.result = None
         self.imperial = imperial
+        self.material_names = material_names
         self.preview = None  # no picture yet, see redraw
 
         # The line at the top says what a plain number means.
@@ -152,6 +165,7 @@ class BaseCabinetWindow(forms.WPFWindow):
             self.boxes[key] = getattr(self, key + "_tb")
             self.boxes[key].Text = start
             getattr(self, key + "_hint").Text = "0 to {0}".format(most)
+        self.fill_materials()
         self.show_folder()
 
         # Every box is filled now, so the cabinet can be drawn.
@@ -159,6 +173,22 @@ class BaseCabinetWindow(forms.WPFWindow):
         self.redraw()
         for box in self.boxes.values():
             box.GotKeyboardFocus += self.box_entered
+
+    def fill_materials(self):
+        """Fill the two lists: "None" first, then the materials of the
+        project. Each starts with the material chosen last time, if this
+        project has it."""
+        for key, _parameter in cabinet.MATERIAL_FIELDS:
+            box = getattr(self, key + "_cb")
+            for name in [cabinet.NO_MATERIAL] + self.material_names:
+                box.Items.Add(name)
+            last = cabinet.find_name(remembered(key, ""), self.material_names)
+            box.Text = last or cabinet.NO_MATERIAL
+            # A list has no TextChanged of its own. The text box inside it
+            # does, and this listens to that one.
+            box.AddHandler(TextBoxBase.TextChangedEvent,
+                           TextChangedEventHandler(self.material_changed))
+            self.boxes[key] = box
 
     def typed(self):
         """The text in every box: {box name: text}."""
@@ -181,8 +211,8 @@ class BaseCabinetWindow(forms.WPFWindow):
 
     def box_entered(self, sender, args):
         """Runs when the cursor goes into a box. Its size becomes teal in
-        the picture: width_tb -> width. The shelf and door counts have no
-        dimension, so for them nothing is teal."""
+        the picture: width_tb -> width. The shelf and door counts and the
+        materials have no dimension, so for them nothing is teal."""
         self.preview.mark(sender.Name.replace("_tb", ""))
 
     def show_folder(self):
@@ -227,6 +257,17 @@ class BaseCabinetWindow(forms.WPFWindow):
         self.notice.Visibility = Visibility.Collapsed
         self.redraw()
 
+    def material_changed(self, sender, args):
+        """Runs when the text of a material changes, by typing or by
+        choosing. Shows "new" beside a name the project does not have:
+        cabinet_material_cb -> cabinet_material_new."""
+        name = cabinet.read_material(sender.Text)
+        is_new = name and cabinet.find_name(name, self.material_names) is None
+        mark = getattr(self, sender.Name.replace("_cb", "_new"))
+        mark.Visibility = Visibility.Visible if is_new else Visibility.Collapsed
+        self.notice.Visibility = Visibility.Collapsed
+        self.redraw()
+
     def create_clicked(self, sender, args):
         result, problem = cabinet.check(self.typed(), self.imperial)
         if problem is not None:
@@ -236,7 +277,8 @@ class BaseCabinetWindow(forms.WPFWindow):
             self.notice_tb.Text = message
             self.notice.Visibility = Visibility.Visible
             self.boxes[key].Focus()
-            self.boxes[key].SelectAll()
+            if isinstance(self.boxes[key], TextBox):  # not a list
+                self.boxes[key].SelectAll()
             return
         self.result = result
         self.Close()
@@ -255,6 +297,42 @@ def ask(question, details):
     """Ask a yes/no question. No stops the tool."""
     if not forms.alert(question, sub_msg=details, ok=False, yes=True, no=True):
         script.exit()
+
+
+def material_text(materials):
+    """The two materials in words: cabinet Plywood, doors None."""
+    return "cabinet {0}, doors {1}".format(
+        materials[cabinet.CABINET_MATERIAL] or cabinet.NO_MATERIAL,
+        materials[cabinet.DOOR_MATERIAL] or cabinet.NO_MATERIAL)
+
+
+def ask_type_name(family, symbol, base_cabinet):
+    """The project has a type of this size, 'symbol', but with something
+    else that differs. Ask whether to change that type or to make another
+    one, and return the name of the type to use. Cancel stops the tool."""
+    name = base_cabinet.type_name()
+    other_name = millworkrevit.next_type_name(doc, family, name)
+    about = []
+    if not millworkrevit.has_sizes(symbol, base_cabinet):
+        about.append("It has other sizes than you typed, for example another "
+                     "panel thickness or toe kick.")
+    if not millworkrevit.has_materials(symbol, base_cabinet):
+        about.append("Its materials: {0}.\nYou chose: {1}.".format(
+            material_text(millworkrevit.read_materials(symbol)),
+            material_text(base_cabinet.materials)))
+    change, another, cancel = "Change this type", "Make another type", "Cancel"
+    answer = forms.alert(
+        "The project already has a type \"{0}\".".format(name),
+        sub_msg="{0}\n\nChange this type: every cabinet of that type changes.\n"
+                "Make another type: it is called \"{1}\", and the cabinets "
+                "that are placed stay as they are.".format(
+                    "\n".join(about), other_name),
+        options=[change, another, cancel])
+    if answer == change:
+        return name
+    if answer == another:
+        return other_name
+    script.exit()
 
 
 def get_template():
@@ -369,15 +447,20 @@ if doc.IsFamilyDocument:
                         "placed there.",
                 exitscript=True)
 
-# 2. Ask for the sizes, shelves and doors, in the project's unit: inches in an
-#    imperial project, mm in a metric one. The window checks them before
-#    it closes. Cancel, Esc or the x stops the tool.
+# 2. Ask for the sizes, shelves, doors and materials. The sizes are in the
+#    project's unit: inches in an imperial project, mm in a metric one.
+#    The window checks everything before it closes. Cancel, Esc or the x
+#    stops the tool. Remember the materials for the next time.
 imperial = doc.DisplayUnitSystem == DB.DisplayUnit.IMPERIAL
-window = BaseCabinetWindow(imperial)
+material_names = sorted(millworkrevit.project_materials(doc),
+                        key=lambda name: name.lower())
+window = BaseCabinetWindow(imperial, material_names)
 window.show_dialog()
 base_cabinet = window.result
 if base_cabinet is None:
     script.exit()
+for key, parameter in cabinet.MATERIAL_FIELDS:
+    remember(key, base_cabinet.materials[parameter])
 type_name = base_cabinet.type_name()
 
 # 3. The family. If the project has it already, with everything this
@@ -391,11 +474,14 @@ if family is not None:
 is_ours = family is not None and millworkrevit.is_our_cabinet(doc, family)
 is_ready = is_ours and millworkrevit.is_up_to_date(doc, family)
 if is_ours and not is_ready:
+    missing = "materials"
+    if not millworkrevit.has_parameters(doc, family, [cabinet.DOOR_COUNT]):
+        missing = "doors or materials"
     ask("Update the family \"{}\" in this project?".format(cabinet.FAMILY_NAME),
-        "An earlier version of this tool made it, without doors.\nYes loads "
+        "An earlier version of this tool made it, without {0}.\nYes loads "
         "the new one. Cabinets that are already placed stay as they are and "
-        "get no doors, but anything changed by hand in the family is lost.\n"
-        "No stops the tool.")
+        "get no {0}, but anything changed by hand in the family is lost.\n"
+        "No stops the tool.".format(missing))
 elif family is not None and not is_ours:
     ask("Replace the family \"{}\" in this project?".format(cabinet.FAMILY_NAME),
         "This project has a family of that name that this tool did not make. "
@@ -405,21 +491,21 @@ news = None  # stays None when nothing was loaded
 if not is_ready or SHIFT_CLICK:
     family, news = get_family(base_cabinet)
 
-# 4. The type for this size, with these shelves and doors. If there is one
-#    of that name with other sizes, ask first, because placed cabinets of
-#    that type change too. A type that has only just come in with the
-#    family file has no placed cabinets, so don't ask for that one. The
-#    other types that came with the file are removed again.
-symbol = millworkrevit.find_type(doc, family, type_name)
-if (symbol is not None and symbol.Id in old_ids
-        and not millworkrevit.has_sizes(symbol, base_cabinet)):
-    ask("Change the type \"{}\"?".format(type_name),
-        "This project has that type with other sizes, for example another "
-        "panel thickness, toe kick or number of doors.\nYes gives it the "
-        "sizes you typed, and every cabinet of that type changes.\nNo stops "
-        "the tool.")
+# 4. The type for this cabinet. If the project has one that is exactly the
+#    same, materials too, it is used. If it has one of the same name with
+#    other sizes or materials, ask what to do, because the placed cabinets
+#    of that type would change too. A type that has only just come in with
+#    the family file has no placed cabinets, so don't ask for that one.
+#    The other types that came with the file are removed again.
+symbol = millworkrevit.find_match(doc, family, base_cabinet)
+if symbol is not None:
+    type_name = revit.query.get_name(symbol)
+else:
+    symbol = millworkrevit.find_type(doc, family, type_name)
+    if symbol is not None and symbol.Id in old_ids:
+        type_name = ask_type_name(family, symbol, base_cabinet)
 try:
-    symbol = millworkrevit.ready_type(doc, family, base_cabinet)
+    symbol = millworkrevit.ready_type(doc, family, base_cabinet, type_name)
     if news is not None:
         millworkrevit.delete_extra_types(doc, family, symbol, old_ids)
 except Exception as error:

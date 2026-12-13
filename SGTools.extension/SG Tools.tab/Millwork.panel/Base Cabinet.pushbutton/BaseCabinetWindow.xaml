@@ -30,7 +30,10 @@
                 </DockPanel>
             </Border>
 
-            <!-- The picture of the cabinet, on the right. The Canvas is an
+            <!-- The picture of the cabinet, on the right, with the materials
+                 below it. This part comes first in this file, so without
+                 TabIndex the Tab key would go to the materials before the
+                 sizes. The Canvas is an
                  empty area: preview.py draws in it, and fits the picture
                  to this Width and Height. It has a Background, though you
                  can't see it, because without one it only notices the
@@ -38,7 +41,8 @@
                  outside it when you zoom in. -->
             <Border DockPanel.Dock="Right" Padding="16,14,16,16"
                     Background="#FBFCFC" CornerRadius="0,0,9,0"
-                    BorderBrush="{StaticResource SG.Line}" BorderThickness="1,0,0,0">
+                    BorderBrush="{StaticResource SG.Line}" BorderThickness="1,0,0,0"
+                    KeyboardNavigation.TabNavigation="Local" KeyboardNavigation.TabIndex="2">
                 <StackPanel>
                     <DockPanel TextElement.Foreground="{StaticResource SG.Muted}">
                         <TextBlock DockPanel.Dock="Right" FontSize="12"
@@ -47,9 +51,112 @@
                                    ToolTip="Press the wheel and drag to move the picture. Double-click to go back to the start view."/>
                         <TextBlock Text="3D preview"/>
                     </DockPanel>
-                    <Canvas x:Name="preview_canvas" Width="290" Height="426"
+                    <Canvas x:Name="preview_canvas" Width="290" Height="338"
                             Margin="0,8,0,0" Cursor="SizeAll"
                             Background="Transparent" ClipToBounds="True"/>
+
+                    <!-- The materials: a list you can also type in. script.py
+                         fills it, and shows "new" beside a name that the
+                         project does not have. -->
+                    <Grid Margin="0,8,0,0">
+                        <Grid.Resources>
+                            <!-- How such a list looks, used only here. Windows
+                                 finds the text and the list by the two names
+                                 that start with PART_, so keep those. -->
+                            <Style x:Key="MaterialBox" TargetType="ComboBox">
+                                <Setter Property="IsEditable" Value="True"/>
+                                <Setter Property="MaxDropDownHeight" Value="240"/>
+                                <Setter Property="Margin" Value="0,4"/>
+                                <Setter Property="Foreground" Value="{StaticResource SG.Ink}"/>
+                                <Setter Property="BorderBrush" Value="{StaticResource SG.Line}"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ComboBox">
+                                            <Grid>
+                                                <!-- The box: the text, and an arrow that opens the list -->
+                                                <Border CornerRadius="6" BorderThickness="1.5"
+                                                        Background="{StaticResource SG.Surface}"
+                                                        BorderBrush="{TemplateBinding BorderBrush}">
+                                                    <DockPanel>
+                                                        <ToggleButton DockPanel.Dock="Right" Focusable="False" ClickMode="Press"
+                                                                      IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                                                            <ToggleButton.Template>
+                                                                <ControlTemplate TargetType="ToggleButton">
+                                                                    <Border Background="Transparent" Padding="8,0">
+                                                                        <Path VerticalAlignment="Center" Data="M0,0 L4,4 L8,0"
+                                                                              Stroke="{StaticResource SG.Muted}" StrokeThickness="1.5"/>
+                                                                    </Border>
+                                                                </ControlTemplate>
+                                                            </ToggleButton.Template>
+                                                        </ToggleButton>
+                                                        <TextBox x:Name="PART_EditableTextBox" Style="{x:Null}"
+                                                                 Background="Transparent" Padding="6,4"
+                                                                 Foreground="{TemplateBinding Foreground}">
+                                                            <TextBox.Template>
+                                                                <ControlTemplate TargetType="TextBox">
+                                                                    <ScrollViewer x:Name="PART_ContentHost"/>
+                                                                </ControlTemplate>
+                                                            </TextBox.Template>
+                                                        </TextBox>
+                                                    </DockPanel>
+                                                </Border>
+                                                <!-- The list that opens below it -->
+                                                <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True"
+                                                       Focusable="False" IsOpen="{TemplateBinding IsDropDownOpen}">
+                                                    <Border CornerRadius="6" BorderThickness="1" Padding="2"
+                                                            Background="{StaticResource SG.Surface}"
+                                                            BorderBrush="{StaticResource SG.Line}"
+                                                            MinWidth="{TemplateBinding ActualWidth}"
+                                                            MaxHeight="{TemplateBinding MaxDropDownHeight}">
+                                                        <ScrollViewer>
+                                                            <ItemsPresenter/>
+                                                        </ScrollViewer>
+                                                    </Border>
+                                                </Popup>
+                                            </Grid>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                                <!-- The cursor is in it: teal border -->
+                                <Style.Triggers>
+                                    <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                        <Setter Property="BorderBrush" Value="{StaticResource SG.Accent}"/>
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                            <Style x:Key="MaterialName" TargetType="TextBlock">
+                                <Setter Property="VerticalAlignment" Value="Center"/>
+                                <Setter Property="Margin" Value="0,0,12,0"/>
+                                <Setter Property="Foreground" Value="{StaticResource SG.Ink}"/>
+                            </Style>
+                            <Style x:Key="NewMark" TargetType="TextBlock">
+                                <Setter Property="Text" Value="new"/>
+                                <Setter Property="ToolTip" Value="This project does not have this material yet. Create adds it."/>
+                                <Setter Property="Margin" Value="8,0,0,0"/>
+                                <Setter Property="VerticalAlignment" Value="Center"/>
+                                <Setter Property="Foreground" Value="{StaticResource SG.Accent}"/>
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                            </Style>
+                        </Grid.Resources>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Text="Cabinet material" Style="{StaticResource MaterialName}"
+                                   ToolTip="Every part except the doors"/>
+                        <ComboBox Grid.Column="1" x:Name="cabinet_material_cb" Style="{StaticResource MaterialBox}"/>
+                        <TextBlock Grid.Column="2" x:Name="cabinet_material_new" Style="{StaticResource NewMark}"/>
+
+                        <TextBlock Grid.Row="1" Text="Door material" Style="{StaticResource MaterialName}"/>
+                        <ComboBox Grid.Row="1" Grid.Column="1" x:Name="door_material_cb" Style="{StaticResource MaterialBox}"/>
+                        <TextBlock Grid.Row="1" Grid.Column="2" x:Name="door_material_new" Style="{StaticResource NewMark}"/>
+                    </Grid>
                 </StackPanel>
             </Border>
 
@@ -68,7 +175,8 @@
                      size the tool understood, in the project's unit. The last
                      two rows are the number of shelves and of doors. script.py
                      fills the boxes and writes the texts beside them. -->
-                <Grid Margin="0,8,0,0">
+                <Grid Margin="0,8,0,0" KeyboardNavigation.TabNavigation="Local"
+                      KeyboardNavigation.TabIndex="1">
                     <Grid.Resources>
                         <!-- Styles used only here -->
                         <Style x:Key="FieldName" TargetType="TextBlock">

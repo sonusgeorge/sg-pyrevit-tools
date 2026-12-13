@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """The Revit side of the Millwork tools: finding the family template,
 building the cabinet family, checking a saved family file, loading it
-into the project, giving it a type for each size, and reading the placed
-cabinets for the cut list.
+into the project, giving it a type for each size and material, and reading
+the placed cabinets for the cut list.
 
 What the cabinet is made of comes from cabinet.py (its PLANES, PANELS,
 SHELVES, DOORS and FORMULAS lists). This file only turns those lists into Revit
@@ -11,6 +11,7 @@ the unit Revit works in inside, at the last moment.
 """
 
 import os
+import re
 
 import clr
 
@@ -34,6 +35,13 @@ NEW_PARAMETERS = [cabinet.PANEL, cabinet.BACK, cabinet.RAIL,
 # The parameters that hold a count, a whole number instead of a size.
 COUNTS = [cabinet.SHELF_COUNT, cabinet.DOOR_COUNT]
 
+# The colour of a material that the tool adds to the project, light grey.
+# Without one, Revit makes it black.
+NEW_MATERIAL_GREY = 200
+
+# The parameters that hold a material.
+MATERIALS = [parameter for _box, parameter in cabinet.MATERIAL_FIELDS]
+
 # Every size a family made by version 0.2, before there were shelves, has.
 VERSION_02_PARAMETERS = [cabinet.WIDTH, cabinet.HEIGHT, cabinet.DEPTH,
                          cabinet.PANEL, cabinet.BACK, cabinet.RAIL,
@@ -43,7 +51,7 @@ VERSION_02_PARAMETERS = [cabinet.WIDTH, cabinet.HEIGHT, cabinet.DEPTH,
 NEEDED_PARAMETERS = (VERSION_02_PARAMETERS
                      + [cabinet.SHELF_SETBACK, cabinet.SHELF_GAP,
                         cabinet.DOOR_GAP]
-                     + COUNTS
+                     + COUNTS + MATERIALS
                      + [name for name, _kind, _formula in cabinet.FORMULAS])
 
 # What Revit calls the kinds of parameter in cabinet.FORMULAS.
@@ -161,18 +169,25 @@ class FamilyBuilder(object):
         # {plane name: its Reference}. Filled by find_template_planes()
         # and add_planes().
         self.references = {}
+        self.solids = {}  # {panel name: its solid}, filled by add_panels()
         self.origin = None
 
     def build(self):
-        # The parameters must all be there before the first plane is
-        # drawn: Revit drops the label of a dimension, without an error,
-        # if its parameter was added later.
+        # The sizes must all be there before the first plane is drawn:
+        # Revit drops the label of a dimension, without an error, if its
+        # parameter was added later.
         self.add_parameters()
         self.set_sizes()
         self.set_formulas()
         self.find_template_planes()
         self.add_planes()
         self.add_panels()
+        # The materials come last on purpose. Revit numbers everything in
+        # the order it is made, and the dimensions on a cabinet sheet
+        # remember those numbers. Anything new before the planes and
+        # panels would break the sheets in older projects when they get
+        # this family.
+        self.add_materials()
 
     def add_parameters(self):
         """Add the parameters the template does not have. False: a type
@@ -289,22 +304,36 @@ class FamilyBuilder(object):
             parts.append((door, cabinet.show_door_name(number)))
 
         drawn = []
-        for (_name, across, front_to_back, up), shown_by in parts:
+        for (name, across, front_to_back, up), shown_by in parts:
             solid = self.draw_panel(floor, across, front_to_back, up)
             drawn.append((solid, across, front_to_back, up))
+            self.solids[name] = solid
             if shown_by:
-                self.show_when(solid, shown_by)
+                self.link(solid, DB.BuiltInParameter.IS_VISIBLE_PARAM,
+                          shown_by)
         # The solids have no faces to lock until Revit has worked them out.
         self.doc.Regenerate()
         for solid, across, front_to_back, up in drawn:
             self.lock_panel(solid, across, front_to_back, up)
 
-    def show_when(self, solid, name):
-        """Let a yes/no parameter show or hide this solid. By hand, this
-        is the small button beside Visible in Properties."""
-        visible = solid.get_Parameter(DB.BuiltInParameter.IS_VISIBLE_PARAM)
+    def add_materials(self):
+        """Add the material parameters, under Materials and Finishes in
+        Edit Type, and let them decide the material of every solid. No
+        material is chosen here: the family file is used in many
+        projects, and each has its own materials."""
+        for name in MATERIALS:
+            self.manager.AddParameter(name, DB.GroupTypeId.Materials,
+                                      DB.SpecTypeId.Reference.Material, False)
+        for panel, solid in self.solids.items():
+            self.link(solid, DB.BuiltInParameter.MATERIAL_ID_PARAM,
+                      cabinet.material_parameter(panel))
+
+    def link(self, solid, setting, name):
+        """Let the family parameter 'name' decide a setting of this solid,
+        such as its material, or whether it is visible. By hand, this is
+        the small button beside Material or Visible in Properties."""
         self.manager.AssociateElementParameterToFamilyParameter(
-            visible, self.manager.get_Parameter(name))
+            solid.get_Parameter(setting), self.manager.get_Parameter(name))
 
     def draw_panel(self, floor, across, front_to_back, up):
         """Draw one panel as a solid extrusion between its six planes.
@@ -443,6 +472,8 @@ def file_problem(app, path):
     if (cabinet.DOOR_COUNT in missing
             and all(name in names for name in VERSION_02_PARAMETERS)):
         return "An earlier version of this tool made it, without doors."
+    if missing and all(name in MATERIALS for name in missing):
+        return "An earlier version of this tool made it, without materials."
     if missing:
         return "These type parameters are missing: " + ", ".join(missing) + "."
     return None
@@ -481,11 +512,11 @@ def find_family(doc, name):
 def load_family(doc, path, family_name):
     """Load the family file into the project, replacing a loaded family
     of the same name, and return the loaded family. Types made before
-    there were shelves or doors get none, so placed cabinets stay as they
-    are."""
-    # {count parameter: the types that don't have it yet}
+    there were shelves, doors or materials get none, so placed cabinets
+    stay as they are."""
+    # {count or material parameter: the types that don't have it yet}
     old_types = {}
-    for name in COUNTS:
+    for name in COUNTS + MATERIALS:
         old_types[name] = types_without(doc, family_name, name)
     with revit.Transaction("Load " + family_name, doc=doc, log_errors=False):
         # LoadFamily hands the family back through an "out" value, which
@@ -494,7 +525,7 @@ def load_family(doc, path, family_name):
         loaded = clr.Reference[DB.Family]()
         doc.LoadFamily(path, KeepTypeSizes(), loaded)
         for name, type_ids in old_types.items():
-            set_to_zero(doc, type_ids, name)
+            set_to_none(doc, type_ids, name)
     family = loaded.Value or find_family(doc, family_name)
     if family is None:
         raise Exception("Revit did not load " + path)
@@ -509,8 +540,9 @@ def family_types(doc, family):
 def types_without(doc, family_name, name):
     """The ids of this family's types that don't have the parameter
     'name', because an earlier version of the tool made the family: 0.2
-    had no Shelf Count, and 0.5 no Door Count. Ids, because Revit replaces
-    the family when a new one is loaded, but its types keep their ids."""
+    had no Shelf Count, 0.5 no Door Count, and 0.8 no materials. Ids,
+    because Revit replaces the family when a new one is loaded, but its
+    types keep their ids."""
     family = find_family(doc, family_name)
     if family is None:
         return []
@@ -518,15 +550,17 @@ def types_without(doc, family_name, name):
             if symbol.LookupParameter(name) is None]
 
 
-def set_to_zero(doc, type_ids, name):
-    """Set the count 'name' to 0 for these types. Revit gives a type that
-    had no such count the one of the new family, which would put shelves
-    or doors on cabinets that are already placed."""
+def set_to_none(doc, type_ids, name):
+    """Set the count 'name' to 0 for these types, or the material 'name'
+    to none. Revit gives a type that had no such parameter the value of
+    the new family, which would put shelves or doors on cabinets that are
+    already placed."""
+    none = DB.ElementId.InvalidElementId if name in MATERIALS else 0
     for id_ in type_ids:
         symbol = doc.GetElement(id_)
-        count = symbol and symbol.LookupParameter(name)
-        if count:
-            count.Set(0)
+        parameter = symbol and symbol.LookupParameter(name)
+        if parameter:
+            parameter.Set(none)
 
 
 def has_parameters(doc, family, names):
@@ -545,8 +579,8 @@ def is_our_cabinet(doc, family):
 
 def is_up_to_date(doc, family):
     """True if the family has everything this version of the tool needs.
-    False if an earlier version made it, so it has no doors, and maybe no
-    shelves."""
+    False if an earlier version made it, so it has no materials, and
+    maybe no doors or shelves."""
     return has_parameters(doc, family, NEEDED_PARAMETERS)
 
 
@@ -572,12 +606,101 @@ def has_sizes(symbol, base_cabinet):
     return True
 
 
-def ready_type(doc, family, base_cabinet):
-    """The family's type for this cabinet, ready to be placed. If there
-    is none, another type is copied. A type of this name that has other
-    sizes gets this cabinet's sizes, so ask the user first (find_type
-    and has_sizes tell)."""
-    type_name = base_cabinet.type_name()
+def same_name_types(doc, family, type_name):
+    """The types with this name, and the ones made beside it for another
+    material or panel thickness: "W600 H870 D560 S1 DR1 (2)". A list of
+    (number, type), with number 1 for the name itself."""
+    found = []
+    for symbol in family_types(doc, family):
+        name = revit.query.get_name(symbol)
+        numbered = re.match(re.escape(type_name) + r" \((\d+)\)$", name)
+        if name == type_name:
+            found.append((1, symbol))
+        elif numbered:
+            found.append((int(numbered.group(1)), symbol))
+    return sorted(found, key=lambda pair: pair[0])
+
+
+def find_match(doc, family, base_cabinet):
+    """The type that is exactly this cabinet, materials too, or None."""
+    for _number, symbol in same_name_types(doc, family,
+                                           base_cabinet.type_name()):
+        if (has_sizes(symbol, base_cabinet)
+                and has_materials(symbol, base_cabinet)):
+            return symbol
+    return None
+
+
+def next_type_name(doc, family, type_name):
+    """The name for another type of this size: the first of "... (2)",
+    "... (3)" and so on that is free."""
+    used = [number for number, _symbol
+            in same_name_types(doc, family, type_name)]
+    number = 2
+    while number in used:
+        number += 1
+    return "{0} ({1})".format(type_name, number)
+
+
+# ---------------------------------------------------------------- materials
+
+def project_materials(doc):
+    """The materials in the project: {name: material}."""
+    materials = DB.FilteredElementCollector(doc).OfClass(DB.Material)
+    return dict((material.Name, material) for material in materials)
+
+
+def read_materials(symbol):
+    """The materials of a cabinet type, as {family parameter: name}, with
+    "" for none. A family from an earlier version has no materials."""
+    names = {}
+    for parameter_name in MATERIALS:
+        parameter = symbol.LookupParameter(parameter_name)
+        material = None
+        if parameter:
+            material = symbol.Document.GetElement(parameter.AsElementId())
+        names[parameter_name] = material.Name if material else ""
+    return names
+
+
+def has_materials(symbol, base_cabinet):
+    """True if the type has this cabinet's materials. The material of the
+    doors does not count for a cabinet without doors."""
+    names = read_materials(symbol)
+    for parameter_name, wanted in base_cabinet.materials.items():
+        if (parameter_name == cabinet.DOOR_MATERIAL
+                and base_cabinet.door_count == 0):
+            continue
+        if cabinet.find_name(wanted, [names[parameter_name]]) is None:
+            return False
+    return True
+
+
+def material_id(doc, name):
+    """The id of the project's material with this name. A material that
+    the project does not have is added, plain and light grey. "" is no
+    material. Needs a Transaction."""
+    if not name:
+        return DB.ElementId.InvalidElementId
+    materials = project_materials(doc)
+    known = cabinet.find_name(name, materials)
+    if known is not None:
+        return materials[known].Id
+    new_id = DB.Material.Create(doc, name)
+    grey = NEW_MATERIAL_GREY
+    doc.GetElement(new_id).Color = DB.Color(grey, grey, grey)
+    return new_id
+
+
+# ---------------------------------------------------------------- the type to place
+
+def ready_type(doc, family, base_cabinet, type_name=None):
+    """The family's type for this cabinet, ready to be placed. It is
+    called 'type_name', or the cabinet's own name if that is left out. If
+    there is none of that name, another type is copied. One that has other
+    sizes or materials gets this cabinet's, so ask the user first
+    (find_match tells)."""
+    type_name = type_name or base_cabinet.type_name()
     with revit.Transaction("{0} {1}".format(cabinet.FAMILY_NAME, type_name),
                            doc=doc, log_errors=False):
         symbol = find_type(doc, family, type_name)
@@ -590,11 +713,16 @@ def ready_type(doc, family, base_cabinet):
         for name, count in counts_of(base_cabinet).items():
             if not symbol.LookupParameter(name).Set(count):
                 raise Exception("Revit refused the number for " + name)
+        for name, material in base_cabinet.materials.items():
+            if not symbol.LookupParameter(name).Set(material_id(doc, material)):
+                raise Exception("Revit refused the material for " + name)
         # A type that has never been placed must be switched on first.
         if not symbol.IsActive:
             symbol.Activate()
     if not has_sizes(symbol, base_cabinet):
         raise Exception("Revit refused these sizes.")
+    if not has_materials(symbol, base_cabinet):
+        raise Exception("Revit refused these materials.")
     return symbol
 
 
@@ -681,9 +809,9 @@ def read_type(symbol):
 
 def cut_lists(cabinets):
     """The cut list of each type among these placed cabinets, the
-    narrowest type first: [(type name, how many cabinets, rows)]. The
-    rows are those of cabinet.cut_list, for all the cabinets of the
-    type together."""
+    narrowest type first: [(type name, how many cabinets, rows)]. Each
+    row is (part, material, pieces, length, width, thickness), for all the
+    cabinets of the type together. The sizes are in mm."""
     how_many = {}  # {type id: how many cabinets}
     symbols = {}   # {type id: the type}
     for placed in cabinets:
@@ -694,7 +822,11 @@ def cut_lists(cabinets):
     lists = []
     for id_, symbol in symbols.items():
         sizes, shelf_count, door_count = read_type(symbol)
-        rows = cabinet.cut_list(sizes, shelf_count, door_count, how_many[id_])
+        materials = read_materials(symbol)
+        # cut_list knows no materials, so put them in behind the part.
+        rows = [(row[0], cabinet.part_material(row[0], materials)) + row[1:]
+                for row in cabinet.cut_list(sizes, shelf_count, door_count,
+                                            how_many[id_])]
         name = revit.query.get_name(symbol)
         order = (sizes[cabinet.WIDTH], sizes[cabinet.HEIGHT],
                  sizes[cabinet.DEPTH], name)

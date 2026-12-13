@@ -405,10 +405,11 @@ class SheetBuilder(object):
         self.placed = placed
         self.imperial = imperial
         self.scales = IMPERIAL_SCALES if imperial else METRIC_SCALES
-        counts = millworkrevit.read_type(placed.Symbol)
-        self.outside = cabinet.outside(*counts)
-        self.lines = cabinet.sheet_dimensions(*counts)
-        self.labels = cabinet.sheet_labels(*(counts + (imperial,)))
+        self.counts = millworkrevit.read_type(placed.Symbol)
+        self.materials = millworkrevit.read_materials(placed.Symbol)
+        self.outside = cabinet.outside(*self.counts)
+        self.lines = cabinet.sheet_dimensions(*self.counts)
+        self.labels = []  # filled in by choose_layout()
         # These three depend on the sheet, so choose_styles() fills them in.
         self.label_type = None
         self.dimension_type = None
@@ -490,8 +491,7 @@ class SheetBuilder(object):
             self.choose_styles()
         note = NOTE * self.grow
         area = (left, bottom + note, right, top)  # the notes go below it
-        scale, placing, fits = choose_scale(
-            self.outside, self.room_needed, area, self.scales)
+        scale, placing, fits = self.choose_layout(area)
         with Step(self.doc, "Cabinet views"):
             self.make_views(scale)
         with Step(self.doc, "Cabinet dimensions"):
@@ -517,6 +517,35 @@ class SheetBuilder(object):
         # time, so look at what it is now.
         self.grow = max(size_of_text(self.label_type),
                         size_of_text(self.dimension_type)) / LETTER
+
+    def choose_layout(self, area):
+        """Choose the scale, and how the labels are written. Returns the
+        same as choose_scale().
+
+        It tries the labels with the material behind the thickness, and
+        then with the material on a line of its own. The first are wider,
+        the second are higher. The way that gives the larger drawings
+        wins, and if that is the same, the first."""
+        tries = []
+        for own_line in (False, True):
+            self.labels = cabinet.sheet_labels(
+                *(self.counts + (self.imperial, self.materials, own_line)))
+            found = choose_scale(self.outside, self.room_needed, area,
+                                 self.scales)
+            scale, _placing, fits = found
+            # Fitting counts most. Then the scale: 5 is larger than 10, so
+            # -scale turns that around.
+            tries.append(((fits, -scale), self.labels, found))
+        # Of equal ones, max() takes the first.
+        _score, self.labels, found = max(tries, key=lambda one: one[0])
+        return found
+
+    def label_height(self):
+        """How high a label is on paper, with its space, in mm. They all
+        count as high as the one with the most lines."""
+        lines = max(text.count("\n") + 1
+                    for _view, _side, text, _point in self.labels)
+        return lines * LINE * size_of_text(self.label_type)
 
     def make_assembly(self):
         """Put the cabinet in an assembly, unless it is in one already,
@@ -690,7 +719,7 @@ class SheetBuilder(object):
         needed = [(view, side, (row * ROW + TEXT) * self.grow)
                   for view, side, row, _planes, _values in self.lines]
         size = size_of_text(self.label_type)
-        half = LINE * size  # half the height of a label, which has two lines
+        half = self.label_height() / 2
         for view, side, text, _point in self.labels:
             widest = max(text_width(line, size) for line in text.split("\n"))
             heights = self.label_heights(view, scale)
@@ -720,7 +749,7 @@ class SheetBuilder(object):
         slope and don't hide in the lines of a panel. Where dimensions
         stand below the cabinet, the last label stays above them."""
         count = len([label for label in self.labels if label[0] == view])
-        high = 2 * LINE * size_of_text(self.label_type)  # one label
+        high = self.label_height()
         lowest = -BEYOND * self.grow
         if any(line[:2] == (view, "below") for line in self.lines):
             lowest = high / 2
@@ -847,18 +876,20 @@ def make_again(doc, sheet, imperial):
 # ---------------------------------------------------------------- checking
 
 def is_out_of_date(sheet, symbol, imperial):
-    """True if a label on this sheet shows another thickness than the
-    cabinet has now, or if its arrow ends outside its panel. Then the
-    type has changed since the sheet was made, or the cabinet was moved
-    or turned: Revit leaves the views of an assembly where they were.
+    """True if a label on this sheet shows another thickness or material
+    than the cabinet has now, or if its arrow ends outside its panel. Then
+    the type has changed since the sheet was made, or the cabinet was
+    moved or turned: Revit leaves the views of an assembly where they were.
 
-    Only texts in the form of a label count, such as SHELF (20 MM THICK).
-    Other texts, and labels the user took away, are fine."""
+    Only texts in the form of a label count, such as SHELF (20 MM THICK)
+    or SHELF (20 MM THICK, PLYWOOD). Other texts, and labels the user took
+    away, are fine."""
     doc = sheet.Document
     counts = millworkrevit.read_type(symbol)
-    # split() and join() put the two lines of a label on one line.
+    materials = millworkrevit.read_materials(symbol)
+    # split() and join() put the lines of a label on one line.
     texts = [" ".join(label[2].split()) for label in
-             cabinet.sheet_labels(*(counts + (imperial,)))]
+             cabinet.sheet_labels(*(counts + (imperial, materials)))]
     boxes = cabinet.panel_boxes(*counts)
     assembly = doc.GetElement(sheet.AssociatedAssemblyInstanceId)
     to_cabinet = assembly.GetTransform().Inverse
@@ -878,8 +909,7 @@ def is_out_of_date(sheet, symbol, imperial):
         for note in DB.FilteredElementCollector(doc, view_id).OfClass(DB.TextNote):
             text = " ".join(note.Text.split())
             for view, _side, part, panels in cabinet.LABELS:
-                # The name of the part, and its thickness in brackets.
-                if not re.match(part + r" \([^)]+ THICK\)$", text):
+                if not cabinet.is_label(text, part):
                     continue
                 if text not in texts or not all(
                         is_inside(arrow.End, view, panels)

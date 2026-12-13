@@ -2,10 +2,10 @@
 __doc__ = """List the panels to cut for your base cabinets.
 ____________________________________________________________________
 What it does:
-Makes a table for each Base Cabinet type: every part, how many
-pieces to cut, and its length, width and thickness. You can save
-the list as a CSV file, which opens in Excel. It changes nothing
-in the model.
+Makes a table for each Base Cabinet type: every part, its
+material, how many pieces to cut, and its length, width and
+thickness. You can save the list as a CSV file, which opens in
+Excel. It changes nothing in the model.
 ____________________________________________________________________
 How to use:
 1. Select the base cabinets you want in the list. Select nothing
@@ -19,12 +19,15 @@ Good to know:
 - Pieces is for all the listed cabinets of that type together.
 - Length is always the longer side. It says nothing about the
   direction of the wood grain.
+- A dash means that no material was chosen. Choose it in the Base
+  Cabinet window, or later in Edit Type.
 - Changes you made in Edit Type are included. Shelves and doors
   that are not shown are left out.
 - The list does not update by itself. Run it again after a change.
 - Cabinets inside a selected group are not seen as selected.
 ____________________________________________________________________
-Version 0.1 (December 2026). Tested in Revit 2024 and 2027."""
+Version 0.2 (December 2026). Tested in Revit 2027. Version 0.1 was
+also tested in Revit 2024."""
 __title__ = "Cut\nList"
 __author__ = "Sonu George"
 
@@ -49,11 +52,11 @@ def count_text(count, word):
 
 
 def row_texts(row, imperial):
-    """A row of the cut list as it is shown: the part, the pieces, and
-    the three sizes as texts in the project's unit."""
-    part, pieces, length, width, thickness = row
-    return [part, pieces] + [cabinet.cut_text(mm, imperial)
-                             for mm in (length, width, thickness)]
+    """A row of the cut list as it is shown: the part, its material or a
+    dash, the pieces, and the three sizes as texts in the project's unit."""
+    part, material, pieces, length, width, thickness = row
+    return [part, material or "-", pieces] + [
+        cabinet.cut_text(mm, imperial) for mm in (length, width, thickness)]
 
 
 def show(lists, about, headings, imperial):
@@ -63,8 +66,8 @@ def show(lists, about, headings, imperial):
     output.set_title("Cut List")
     output.print_md("# Cut List")
     output.print_md(about)
-    # The part on the left, the numbers on the right, so that they line up.
-    sides = ["left", "right", "right", "right", "right"]
+    # The words on the left, the numbers on the right, so that they line up.
+    sides = ["left", "left", "right", "right", "right", "right"]
     for type_name, how_many, rows in lists:
         output.print_html_table(
             [row_texts(row, imperial) for row in rows],
@@ -117,8 +120,8 @@ if not cabinets:
 lists = millworkrevit.cut_lists(cabinets)
 imperial = doc.DisplayUnitSystem == DB.DisplayUnit.IMPERIAL
 unit = "in" if imperial else "mm"
-headings = ["Part", "Pieces"] + ["{0} ({1})".format(side, unit)
-                                 for side in ("Length", "Width", "Thickness")]
+headings = ["Part", "Material", "Pieces"] + [
+    "{0} ({1})".format(side, unit) for side in ("Length", "Width", "Thickness")]
 about = "{0} {1}, {2}.".format(count_text(len(cabinets), "base cabinet"), where,
                                count_text(len(lists), "type"))
 show(lists, about, headings, imperial)

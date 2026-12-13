@@ -4,11 +4,11 @@
 
 The start of a set of tools for custom millwork families. It has three buttons:
 
-- **Base Cabinet** makes a base cabinet from separate panels, with 0 to 5 shelves and 0 to 2 doors. The window shows a 3D preview of the cabinet with its dimensions while you type, and you can turn it and zoom in. The sizes and the numbers of shelves and doors can be changed later in Revit, and the panels follow.
-- **Cut List** lists the panels to cut for the cabinets in a project.
+- **Base Cabinet** makes a base cabinet from separate panels, with 0 to 5 shelves and 0 to 2 doors. The window shows a 3D preview of the cabinet with its dimensions while you type, and you can turn it and zoom in. You can choose a material for the cabinet and one for the doors. The sizes, the materials and the numbers of shelves and doors can be changed later in Revit, and the panels follow.
+- **Cut List** lists the panels to cut, with their material, for the cabinets in a project.
 - **Cabinet Sheet** makes a sheet of a cabinet with four views, dimensions and labels.
 
-**Status:** Base Cabinet is version 0.8 (turn, zoom and dimensions in the 3D preview), tested in Revit 2024 and 2027. Cut List is version 0.1, run in Revit 2024 and 2027. Cabinet Sheet is version 0.4: sheets were made in Revit 2024 and 2027, and an old sheet was made again in 2027 only. All three are written to be compatible with 2024 to 2027.
+**Status:** The newest versions add materials: Base Cabinet 0.9, Cut List 0.2 and Cabinet Sheet 0.5. They were used by hand in Revit 2027. In Revit 2024 they were only tested by a script, with stand-ins for the clicks; earlier versions (Base Cabinet 0.8, Cut List 0.1 and Cabinet Sheet 0.3) were used by hand there. All three buttons are written to be compatible with 2024 to 2027.
 
 ## What the Base Cabinet button does
 
@@ -37,16 +37,43 @@ The start of a set of tools for custom millwork families. It has three buttons:
    | Double-click | Goes back to the start view |
 
    Width, height and depth always show as dimensions. Toe kick height, toe kick setback and panel thickness show while the cursor is in their box. The size of the box you are in is teal. A dimension that you look at end-on is left out. Depth is the size without the doors.
+
+   Below the picture are two lists, **Cabinet material** and **Door material**. See "Materials" below.
 2. When you click **Create**, the sizes are checked. If one is wrong, or the panels, shelves or doors would not fit, a red message says which and why, and the window stays open. No size can be larger than 3000 mm (118"), which catches 600 typed in an imperial project.
 3. If the project has no **Base Cabinet** family yet, it is loaded from the saved family file. If there is no such file yet, it is made from Revit's **Metric Casework** template first. See "The saved family file" below.
-4. Your size becomes a type of that family, such as `W600 H870 D560 S1 DR1`. S is the number of shelves and DR the number of doors. Without doors there is no DR. In an imperial project it is `W24" H34 1/2" D24" S1 DR1`.
+4. Your size becomes a type of that family, such as `W600 H870 D560 S1 DR1`. S is the number of shelves and DR the number of doors. Without doors there is no DR. In an imperial project it is `W24" H34 1/2" D24" S1 DR1`. If the project has a type with exactly these sizes and materials already, that one is used.
 5. You click in the plan to place cabinets, as many as you like, and press Esc to finish.
 
-It asks before it replaces the saved family file, replaces a "Base Cabinet" family that it did not make, or changes a type that has other sizes.
+It asks before it replaces the saved family file, replaces a "Base Cabinet" family that it did not make, or changes a type that has other sizes or materials.
 
-If the project has a family made by an earlier version (0.2 to 0.5), it offers to update it. Cabinets that are already placed stay as they are and get no doors. You can give them doors afterwards with Door Count in Edit Type.
+If the project has a family made by an earlier version (0.2 to 0.8), it offers to update it. Cabinets that are already placed keep their sizes, and their sheets stay. They get no doors or materials that they did not have. You can add those afterwards in Edit Type. Anything changed by hand inside the family is lost.
 
 **Shift+click** makes the family file again, for example after the file was edited badly. The window says so in teal, and after Create the tool asks before it replaces the file.
+
+## Materials
+
+| List | What gets it |
+| --- | --- |
+| Cabinet material | Every part except the doors |
+| Door material | The doors |
+
+- The lists show the materials of the project, with **None** at the top. They start with what you chose last time, if this project has it, and otherwise with None.
+- You can also type a name. If the project does not have that material, **new** shows beside it, and Create adds it as a plain light grey material. Give it a better look later with Manage > Materials.
+- While you type, the list completes the name with one that it has. Press Delete to take away the part it added.
+- Capitals make no difference: `oak` finds `Oak`.
+- A name can't have any of these: ``\ : { } [ ] | ; < > ? ` ~``. Revit does not allow them.
+
+The materials belong to the type, as **Cabinet Material** and **Door Material** in Edit Type. Two cabinets of the same size in different materials therefore need two types. If the project has your size in another material, the tool asks:
+
+| Choice | What happens |
+| --- | --- |
+| Change this type | All cabinets of that type get the new material |
+| Make another type | A second type, with (2) at the end of its name. The placed cabinets stay as they are |
+| Cancel | Nothing |
+
+The next time, the tool finds the right one of the two by itself.
+
+Not included: another material for a single part, edge banding, grain direction, and the colour of the material in the picture in the window.
 
 ## The saved family file
 
@@ -64,7 +91,7 @@ save folder
 
 The file is made once and then used in every project. Only the size you asked for is added to the project, not the other types that are saved in the file.
 
-You can change the file by hand, for example to add materials or handles. The tool remembers when it last saved the file. If the file was saved again since then, it asks whether to use it, make a new one, or stop. Before it uses a file, it checks that the file has every type parameter the tool needs. It does not check the panels or the formulas. A file made by an earlier version has no doors, so the tool offers to make a new one. Changes made by hand to the old file are not copied to the new one. When a file is replaced, Revit keeps the old one beside it, with a number in its name, such as `Base Cabinet.0001.rfa`.
+You can change the file by hand, for example to add handles. The tool remembers when it last saved the file. If the file was saved again since then, it asks whether to use it, make a new one, or stop. Before it uses a file, it checks that the file has every type parameter the tool needs. It does not check the panels or the formulas. A file made by an earlier version has no materials, or no doors either, so the tool offers to make a new one. Changes made by hand to the old file are not copied to the new one. When a file is replaced, Revit keeps the old one beside it, with a number in its name, such as `Base Cabinet.0001.rfa`.
 
 A project that has the family already keeps using its own copy, not the file.
 
@@ -112,7 +139,7 @@ Seen from the side, without the doors:
 
 ## Changing a size later
 
-Select a cabinet and click **Edit Type**. Width, Height, Depth, Panel Thickness, Back Thickness, Rail Width, Toe Kick Height, Toe Kick Setback, Shelf Count, Shelf Setback, Shelf Side Gap, Door Count and Door Gap are all type parameters, so a change applies to every cabinet of that type. To change only one cabinet, duplicate the type first.
+Select a cabinet and click **Edit Type**. Width, Height, Depth, Panel Thickness, Back Thickness, Rail Width, Toe Kick Height, Toe Kick Setback, Shelf Count, Shelf Setback, Shelf Side Gap, Door Count, Door Gap, Cabinet Material and Door Material are all type parameters, so a change applies to every cabinet of that type. To change only one cabinet, duplicate the type first.
 
 All five shelves and both doors are always in the family. Shelf Count and Door Count decide how many show, and formulas work out where they go. Those worked-out values are greyed out under Constraints.
 
@@ -121,24 +148,25 @@ The type keeps its name when you change its sizes there, so rename it to match. 
 ## What the Cut List button does
 
 1. It lists the Base Cabinets you selected. If no Base Cabinet is selected, it lists every one in the project. It changes nothing in the model.
-2. pyRevit's output window opens with one table for each cabinet type. For two cabinets with the starting sizes of a metric project:
+2. pyRevit's output window opens with one table for each cabinet type. For two cabinets with the starting sizes of a metric project, with Birch plywood as the cabinet material and Oak for the doors:
 
-   | Part | Pieces | Length (mm) | Width (mm) | Thickness (mm) |
-   | --- | ---: | ---: | ---: | ---: |
-   | Side | 4 | 770 | 553.65 | 20 |
-   | Bottom | 2 | 560 | 553.65 | 20 |
-   | Top rail | 4 | 560 | 101.6 | 20 |
-   | Back | 2 | 770 | 600 | 6.35 |
-   | Shelf | 2 | 556.83 | 528.25 | 20 |
-   | Door | 2 | 767 | 597 | 20 |
-   | Toe kick front/back | 4 | 600 | 100 | 20 |
-   | Toe kick end | 4 | 470 | 100 | 20 |
+   | Part | Material | Pieces | Length (mm) | Width (mm) | Thickness (mm) |
+   | --- | --- | ---: | ---: | ---: | ---: |
+   | Side | Birch plywood | 4 | 770 | 553.65 | 20 |
+   | Bottom | Birch plywood | 2 | 560 | 553.65 | 20 |
+   | Top rail | Birch plywood | 4 | 560 | 101.6 | 20 |
+   | Back | Birch plywood | 2 | 770 | 600 | 6.35 |
+   | Shelf | Birch plywood | 2 | 556.83 | 528.25 | 20 |
+   | Door | Oak | 2 | 767 | 597 | 20 |
+   | Toe kick front/back | Birch plywood | 4 | 600 | 100 | 20 |
+   | Toe kick end | Birch plywood | 4 | 470 | 100 | 20 |
 
 3. It asks whether to save the list as a CSV file, which opens in Excel. The file has all the types in one table, with the cabinet type and the number of cabinets in the first two columns.
 
 Good to know:
 
 - Sizes are in mm in a metric project. In an imperial one they are in inches with fractions, such as `23 3/4"`. A size that is not a whole number of 1/32" is written in decimals, such as `23.622"`.
+- A dash under Material means that none was chosen.
 - Pieces is for all the listed cabinets of that type together.
 - Length is always the longer side. It says nothing about the direction of the wood grain.
 - The sizes are read from each cabinet's type, so changes made in Edit Type are included. Shelves and doors that are not shown are left out.
@@ -146,7 +174,7 @@ Good to know:
 - The list is not a Revit schedule and does not update by itself. Run it again after a change.
 - If you select a Revit group, the cabinets inside it are not seen as selected. With nothing selected, cabinets in groups are listed, and so are those in every design option.
 - Cabinets in an assembly are listed too, such as the ones that have a sheet.
-- It does not cover edge banding, materials, saw cuts or fitting the parts onto sheets.
+- It does not cover edge banding, saw cuts or fitting the parts onto sheets.
 
 ## What the Cabinet Sheet button does
 
@@ -161,7 +189,7 @@ Good to know:
 | Plan | Width and depth | Back, side, door |
 | 3D view, at half the scale | | |
 
-A label gives the name of the part and its thickness, such as `SHELF (20 MM THICK)`.
+A label gives the name of the part, its thickness and its material, such as `SHELF (20 MM THICK, PLYWOOD)`. Without a material it is `SHELF (20 MM THICK)`. On a small sheet the material goes on a line of its own when that allows a larger scale. A long material name can make the drawings smaller.
 
 The scale is the largest at which the four views fit: 1:5, 1:10, 1:20, 1:25 or 1:50. In an imperial project it is 3", 1 1/2", 1", 3/4", 1/2" or 1/4" to the foot. The letters suit the sheet:
 
@@ -181,6 +209,7 @@ A Revit **assembly** holds one or more elements that are built as one item, and 
 | Change | What happens to the sheet |
 | --- | --- |
 | A size in Edit Type | The dimensions follow. The labels and the frames of the views stay where they were. |
+| A material in Edit Type | The views show it. The labels still say the old one. |
 | Another type for that cabinet | Some dimensions are lost, and the sheet keeps its old name. |
 | The cabinet is moved or turned | The views stay at the old place. |
 
@@ -201,11 +230,11 @@ Good to know:
 
 | File | What it does |
 | --- | --- |
-| `lib/sgtools/cabinet.py` | The maths, in plain Python without Revit. It reads and checks the sizes. Five lists describe the cabinet: `PLANES`, where each reference plane is measured from another plane, `PANELS`, `SHELVES` and `DOORS`, where each one lies between six planes, and `FORMULAS`, which space the shelves and size the doors. `cut_list` works out the parts to cut from the same lists, and `CUT_PARTS` gives them their names. `dimensions` says which dimensions the 3D preview has, and along which edges of the cabinet they can be drawn. `sheet_dimensions` and `sheet_labels` say which dimensions and labels go in which view of the sheet, and what they should show. |
+| `lib/sgtools/cabinet.py` | The maths, in plain Python without Revit. It reads and checks the sizes. Five lists describe the cabinet: `PLANES`, where each reference plane is measured from another plane, `PANELS`, `SHELVES` and `DOORS`, where each one lies between six planes, and `FORMULAS`, which space the shelves and size the doors. `cut_list` works out the parts to cut from the same lists, and `CUT_PARTS` gives them their names. `panel_material` says which panel gets which material. `dimensions` says which dimensions the 3D preview has, and along which edges of the cabinet they can be drawn. `sheet_dimensions` and `sheet_labels` say which dimensions and labels go in which view of the sheet, and what they should show. |
 | `lib/sgtools/boxview.py` | The maths of looking at boxes from any side, in plain Python: where a point lands on the picture, which panel to draw first, so that the nearer ones cover the others, and where a dimension is never in front of the cabinet. |
 | `lib/sgtools/preview.py` | Draws the boxes and dimensions in the window, and turns, zooms and moves them with the mouse. It knows nothing about cabinets, so other tools can use it. |
-| `lib/sgtools/millworkrevit.py` | The Revit side. It turns the lists into parameters, formulas, reference planes, labelled dimensions and solids, and locks every face to its plane. It also saves, checks and loads the family file, and makes a type for each size. For the cut list and the sheet, it finds the placed cabinets and reads their types. |
-| `lib/sgtools/sheetrevit.py` | Makes the sheet: the assembly, the views, the dimensions, the labels, and their places on the paper. It compares each dimension with the size it should show, and undoes the sheet if one is wrong. It also finds out whether a sheet is out of date, and makes it again. |
+| `lib/sgtools/millworkrevit.py` | The Revit side. It turns the lists into parameters, formulas, reference planes, labelled dimensions and solids, and locks every face to its plane. It also saves, checks and loads the family file, and makes a type for each size and material. It finds the materials of the project and adds new ones. For the cut list and the sheet, it finds the placed cabinets and reads their types. |
+| `lib/sgtools/sheetrevit.py` | Makes the sheet: the assembly, the views, the dimensions, the labels, and their places on the paper. It tries the labels in two ways and takes the one with the larger drawings. It compares each dimension with the size it should show, and undoes the sheet if one is wrong. It also finds out whether a sheet is out of date, and makes it again. |
 | `Base Cabinet.pushbutton/BaseCabinetWindow.xaml` | The layout of the window. |
 | `Base Cabinet.pushbutton/script.py` | The button. It shows the window, draws the preview again after each change, asks the questions, and calls the other files in order. |
 | `Cut List.pushbutton/script.py` | The button. It finds the cabinets, shows the tables and saves the CSV file. |
@@ -213,7 +242,7 @@ Good to know:
 
 A parameter moves a plane through its labelled dimension, and the plane moves the panels locked to it. This is the same as building the family by hand with reference planes, dimensions and the Align tool.
 
-pyRevit remembers these settings for the Base Cabinet button: `family_folder`, `family_date_2027` (one for each Revit version: when the tool last saved or used the family file), and `casework_template` if you had to pick the template by hand.
+pyRevit remembers these settings for the Base Cabinet button: `family_folder`, `family_date_2027` (one for each Revit version: when the tool last saved or used the family file), and `casework_template` if you had to pick the template by hand. `cabinet_material` and `door_material` are the names you chose last.
 
 ## Test checklist
 
@@ -222,7 +251,7 @@ Use a metric test project, and an imperial one for steps 15 to 17. After getting
 1. Run the button in a floor plan, click Create with the starting sizes, pick a folder, and place two cabinets. The click point should be the middle of the back edge.
 2. In a 3D view, the front should be covered by one door, down to the toe kick. Behind it are ten panels and one shelf. The box is open at the top, between the rails.
 3. In Edit Type, change Shelf Count to 3, Door Count to 2, Width to 900 and Panel Thickness to 30. The panels should follow, the three shelves should have equal gaps, and there should be two equal doors with a small gap between them.
-4. Run the button again with the starting sizes and click Create. It should ask before changing the type. Yes puts the sizes, the one shelf and the one door back. No stops the tool.
+4. Run the button again with the starting sizes and click Create. It should ask what to do with the type. Change this type puts the sizes, the one shelf and the one door back. Cancel stops the tool.
 5. Run it with Shelf count `0` and Door count `0`, and again with Width `36"`, Shelf count `5` and Door count `2`. Each should add a type, with no question about the folder.
 6. Type `24` in Width and click Create. A red message should say that the width must be at least 44.18 mm. Typing should hide it.
 7. Type `6` in Shelf count and click Create. A red message should say it must be a whole number from 0 to 5. The same with `3` in Door count: from 0 to 2.
@@ -279,6 +308,21 @@ For Cabinet Sheet:
 47. Run it in a project without a title block, and with a family open in the family editor. Each should give a message.
 48. Select a cabinet that has a sheet and run Cut List. The cabinet should be listed.
 
+For materials (an update of a project with an earlier family comes first):
+
+49. In a project with a family from version 0.8 and a sheet, run Base Cabinet. It should offer to update the family. After Yes, the placed cabinets and the sheet should look the same.
+50. Open the window. Below the picture should be two lists that say None. Open one: it should show the materials of the project. Choose one.
+51. Type a name that is not in the list. "new" should show beside it. Click Create and place the cabinet. In a 3D view with the Realistic or Shaded style the doors and the box should have their own material. In Manage > Materials the new one should be there, light grey.
+52. Run it again with the same size and another material. It should ask. Try Make another type: there should be a type with (2), and the first cabinet should stay the same.
+53. Run it again with that second material. It should not ask, and place the type with (2).
+54. Type `Oak; red` as a material and click Create. A red message should say which signs can't be used.
+55. Run Cut List. Material should be the second column, with a dash for a part without one. Save it and open the file in Excel.
+56. Run Cabinet Sheet on a cabinet with materials. The labels should say the material.
+57. Change Cabinet Material in Edit Type and run Cabinet Sheet again. It should say that the sheet is out of date. Make it again: the labels should say the new material.
+58. Run Base Cabinet with the save folder of an earlier version, in a new project. It should say that the file has no materials, and offer to make a new one.
+
+In Revit 2027, steps 49 to 52 and 55 to 57 were done by hand (in step 55 the saved file was not checked). The question about the old family file (step 58) came in the project of step 49. Steps 53 and 54 were only run by a script, and in Revit 2024 so were all of them except step 58, which was not run there.
+
 With Cabinet Sheet 0.4, step 42 was done in Revit 2027. With version 0.3, step 39 was done in Revit 2024 and 2027. Making sheets, making them again (also after moving or turning the cabinet) and an imperial project were tested in Revit 2027 by a script, with stand-ins for the clicks.
 
 With Cut List 0.1, the list was shown in Revit 2024 and 2027 (step 23), and saved in Revit 2027 (step 25). Steps 24, 26, 28 and 29 were only run in an automated test, with stand-ins for the clicks. Step 27 has not been tried yet.
@@ -296,4 +340,5 @@ With Base Cabinet 0.6, these were done in Revit 2024 and 2027: updating a projec
 - **"The family could not be made":** click Show details. The usual cause is a save folder that can't be written to. Pick another one with Change.
 - **"The file could not be saved" (Cut List):** the old file is usually still open in Excel. Close it there and run the button again.
 - **A cabinet "has no sheet, because something went wrong" or a sheet "was not made again" (Cabinet Sheet):** click Show details for the reason. Nothing was changed for that cabinet.
+- **Revit says "References ... are no longer parallel" while the family is updated:** this was seen when the parts of a family had other internal numbers than the family in the project. It may still happen in a project with cabinet sheets that was made in an older Revit and then upgraded, which was not tested. Click Cancel, and keep that project on its old family.
 - **"The family file is open in Revit":** save and close `Base Cabinet.rfa`, then run the button again.
