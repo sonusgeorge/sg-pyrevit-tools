@@ -39,6 +39,8 @@ Good to know:
   you added in them. The sheets keep their numbers, their title
   blocks and what you put on the sheets themselves. If one sheet is
   enough now, an empty second one is deleted.
+- The Cut List tool can put a cut list on these sheets. When this
+  tool makes the sheets again, the cut list gets the new numbers.
 - A type that has sheets that are up to date does not get more.
   Those open instead.
 - To get rid of the sheets, click the cabinet that has them and then
@@ -48,7 +50,7 @@ Good to know:
 - A cabinet in a group can't be used.
 - One Undo takes back the sheets of one cabinet type.
 ____________________________________________________________________
-Version 0.6 (December 2026). Tested in Revit 2027. Version 0.3 was
+Version 0.7 (December 2026). Tested in Revit 2027. Version 0.3 was
 also run in Revit 2024."""
 __title__ = "Cabinet\nSheet"
 __author__ = "Sonu George"
@@ -57,7 +59,7 @@ from pyrevit import revit, DB, forms, script
 from Autodesk.Revit.UI.Selection import ISelectionFilter, ObjectType
 from Autodesk.Revit.Exceptions import OperationCanceledException
 
-from sgtools import millworkrevit, sheetrevit
+from sgtools import millworkrevit, sheetrevit, sheettable
 from sgtools.banner import PickBanner
 
 doc = revit.doc
@@ -139,7 +141,8 @@ def ask_again(old):
                 "Making a sheet again replaces the views of its cabinet. "
                 "Anything you added in those views is lost. The sheet keeps "
                 "its number, its title block and what you put on the sheet "
-                "itself. There can be one sheet more or less than before."
+                "itself. A cut list on it gets the new numbers. There can be "
+                "one sheet more or less than before."
                 .format(", ".join(name for name, _sheets in old)),
         options=[again,
                  "Leave it as it is" if one else "Leave them as they are"])
@@ -183,7 +186,9 @@ for same_type in sorted(by_type.values(), key=lambda same: type_name(same[0])):
     name = type_name(same_type[0])
     sheets = sheetrevit.find_sheets(doc, same_type[0].Symbol)
     if sheets:
-        if sheetrevit.is_out_of_date(sheets, same_type[0].Symbol, imperial):
+        _on_sheets, is_old_list = sheettable.look_up(doc, sheets, imperial)
+        if is_old_list or sheetrevit.is_out_of_date(
+                sheets, same_type[0].Symbol, imperial):
             old.append((name, sheets))
         else:
             messages.append("{0} already has {1}: {2}.".format(
@@ -217,7 +222,7 @@ for name, sheets in old:
         # Revit can't delete the view you are in, so go to the first sheet.
         # That one always stays.
         uidoc.ActiveView = sheets[0]
-        sheets, fits = sheetrevit.make_again(doc, sheets, imperial)
+        sheets, fits = sheettable.make_again(doc, sheets, imperial)
     except Exception as error:
         messages.append("{0}: the old drawings are still there, because "
                         "something went wrong.".format(name))

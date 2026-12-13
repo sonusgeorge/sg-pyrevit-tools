@@ -809,9 +809,9 @@ def read_type(symbol):
 
 def cut_lists(cabinets):
     """The cut list of each type among these placed cabinets, the
-    narrowest type first: [(type name, how many cabinets, rows)]. Each
-    row is (part, material, pieces, length, width, thickness), for all the
-    cabinets of the type together. The sizes are in mm."""
+    narrowest type first: [(type name, how many cabinets, rows, type)].
+    Each row is (part, material, pieces, length, width, thickness), for
+    all the cabinets of the type together. The sizes are in mm."""
     how_many = {}  # {type id: how many cabinets}
     symbols = {}   # {type id: the type}
     for placed in cabinets:
@@ -830,5 +830,5 @@ def cut_lists(cabinets):
         name = revit.query.get_name(symbol)
         order = (sizes[cabinet.WIDTH], sizes[cabinet.HEIGHT],
                  sizes[cabinet.DEPTH], name)
-        lists.append((order, (name, how_many[id_], rows)))
+        lists.append((order, (name, how_many[id_], rows, symbol)))
     return [cut for _order, cut in sorted(lists)]

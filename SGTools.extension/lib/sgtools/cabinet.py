@@ -868,6 +868,20 @@ def cut_text(mm, imperial):
     return number_text(mm, 2)
 
 
+# The columns of the cut list, in the window, the CSV file and the table
+# on the sheet.
+CUT_HEADINGS = ["Part", "Material", "Pieces", "Length", "Width", "Thickness"]
+
+
+def cut_texts(row, imperial):
+    """A row of the cut list as texts, one for each of CUT_HEADINGS. 'row' is
+    (part, material, pieces, length, width, thickness), with the sizes in
+    mm. A part without a material gets a dash."""
+    part, material, pieces = row[:3]
+    return [part, material or "-", str(pieces)] + [
+        cut_text(mm, imperial) for mm in row[3:]]
+
+
 def least_text(mm, imperial):
     """Like size_text, for the least a size may be. Rounded up, to 1/16" or
     0.01 mm, so that the size in the message is accepted when it is

@@ -1,0 +1,171 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Cut List"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" ShowInTaskbar="False"
+        SizeToContent="WidthAndHeight"
+        WindowStartupLocation="CenterOwner">
+
+    <!-- The white card, the same as the other SG Tools windows.
+         The margin leaves room for its shadow. -->
+    <Border Style="{StaticResource SG.WindowFrame}" Margin="24"
+            TextElement.FontFamily="{StaticResource SG.Font}"
+            TextElement.FontSize="13"
+            TextElement.Foreground="{StaticResource SG.Ink}">
+        <DockPanel Width="680">
+
+            <!-- Title bar: drag it to move the window -->
+            <Border DockPanel.Dock="Top" Background="Transparent" Padding="14,8,8,8"
+                    BorderBrush="{StaticResource SG.Line}" BorderThickness="0,0,0,1"
+                    MouseLeftButtonDown="drag_window">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource SG.CloseButton}"
+                            Click="close_clicked" ToolTip="Close"/>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="SG Tools" Margin="0,0,8,0" FontWeight="SemiBold"
+                                   Foreground="{StaticResource SG.Accent}"/>
+                        <TextBlock Text="Cut list" FontWeight="SemiBold"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- The bottom: what is listed, and the buttons. Enter presses
+                 Add to sheet, Esc presses Close. -->
+            <Border DockPanel.Dock="Bottom" Padding="16,14,16,16"
+                    BorderBrush="{StaticResource SG.Line}" BorderThickness="0,1,0,0">
+                <StackPanel>
+                    <!-- Two messages, hidden until script.py needs one:
+                         green for what was done, red for what was not -->
+                    <Border x:Name="done_notice" CornerRadius="6" Padding="10,8" Margin="0,0,0,14"
+                            Background="{StaticResource SG.NoticeBack}" Visibility="Collapsed">
+                        <TextBlock x:Name="done_tb" TextWrapping="Wrap"
+                                   Foreground="{StaticResource SG.NoticeInk}"/>
+                    </Border>
+                    <Border x:Name="problem_notice" CornerRadius="6" Padding="10,8" Margin="0,0,0,14"
+                            Background="{StaticResource SG.ProblemBack}" Visibility="Collapsed">
+                        <!-- It can be long, so it scrolls too -->
+                        <ScrollViewer MaxHeight="90" VerticalScrollBarVisibility="Auto" Focusable="False">
+                            <TextBlock x:Name="problem_tb" TextWrapping="Wrap"
+                                       Foreground="{StaticResource SG.ProblemInk}"/>
+                        </ScrollViewer>
+                    </Border>
+
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button Content="Save CSV" Style="{StaticResource SG.Button}" Margin="12,0,8,0"
+                                    Click="save_clicked"
+                                    ToolTip="Save the list as a file that opens in Excel"/>
+                            <Button Content="Close" Style="{StaticResource SG.Button}" Margin="0,0,8,0"
+                                    IsCancel="True" Click="close_clicked"/>
+                            <Button Content="Add to sheet" Style="{StaticResource SG.PrimaryButton}"
+                                    IsDefault="True" Click="add_clicked"
+                                    ToolTip="Put each table on the cabinet sheets of its type, for one cabinet"/>
+                        </StackPanel>
+                        <!-- Such as "3 cabinets in the project, 2 types. Sizes in mm." -->
+                        <TextBlock x:Name="about_tb" VerticalAlignment="Center" TextWrapping="Wrap"
+                                   Foreground="{StaticResource SG.Muted}"/>
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- The tables. If they are higher than MaxHeight, a scroll bar
+                 appears. script.py makes MaxHeight larger on a large screen. -->
+            <ScrollViewer x:Name="tables_scroll" MaxHeight="360"
+                          VerticalScrollBarVisibility="Auto" Focusable="False">
+                <!-- An ItemsControl repeats one pattern for each item that
+                     script.py gives it. Here an item is a cabinet type. -->
+                <ItemsControl x:Name="tables" Margin="16,14,16,0" Focusable="False">
+                    <ItemsControl.Resources>
+                        <!-- Styles used only here: a word on the left, a number
+                             on the right, and the same two for the headings.
+                             A text that is too long ends in "..." -->
+                        <Style x:Key="Word" TargetType="TextBlock">
+                            <Setter Property="Margin" Value="8,4"/>
+                            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                        </Style>
+                        <Style x:Key="Number" TargetType="TextBlock" BasedOn="{StaticResource Word}">
+                            <Setter Property="TextAlignment" Value="Right"/>
+                        </Style>
+                        <Style x:Key="WordHead" TargetType="TextBlock" BasedOn="{StaticResource Word}">
+                            <Setter Property="Foreground" Value="{StaticResource SG.Muted}"/>
+                            <Setter Property="FontSize" Value="12"/>
+                        </Style>
+                        <Style x:Key="NumberHead" TargetType="TextBlock" BasedOn="{StaticResource WordHead}">
+                            <Setter Property="TextAlignment" Value="Right"/>
+                        </Style>
+                    </ItemsControl.Resources>
+
+                    <!-- The pattern for one cabinet type -->
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Margin="0,0,0,20">
+
+                                <!-- Its name and how many cabinets, and on the
+                                     right its sheets. {Binding type_name} means:
+                                     the type_name of this item. -->
+                                <DockPanel Margin="8,0,8,4">
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding sheets}"
+                                               Margin="12,0,0,0" Foreground="{StaticResource SG.Muted}"/>
+                                    <TextBlock TextTrimming="CharacterEllipsis" ToolTip="{Binding type_name}">
+                                        <Run Text="{Binding type_name, Mode=OneWay}" FontWeight="SemiBold"/>
+                                        <Run Text=" "/>
+                                        <Run Text="{Binding cabinets, Mode=OneWay}" Foreground="{StaticResource SG.Muted}"/>
+                                    </TextBlock>
+                                </DockPanel>
+
+                                <!-- The headings. * is the width that is left over. -->
+                                <Border BorderBrush="{StaticResource SG.Line}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="150"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="60"/>
+                                            <ColumnDefinition Width="82"/>
+                                            <ColumnDefinition Width="82"/>
+                                            <ColumnDefinition Width="82"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="Part" Style="{StaticResource WordHead}"/>
+                                        <TextBlock Grid.Column="1" Text="Material" Style="{StaticResource WordHead}"/>
+                                        <TextBlock Grid.Column="2" Text="Pieces" Style="{StaticResource NumberHead}"/>
+                                        <TextBlock Grid.Column="3" Text="Length" Style="{StaticResource NumberHead}"/>
+                                        <TextBlock Grid.Column="4" Text="Width" Style="{StaticResource NumberHead}"/>
+                                        <TextBlock Grid.Column="5" Text="Thickness" Style="{StaticResource NumberHead}"/>
+                                    </Grid>
+                                </Border>
+
+                                <!-- Its rows: a second ItemsControl inside the
+                                     first. Here an item is a part to cut. -->
+                                <ItemsControl ItemsSource="{Binding rows}" Focusable="False">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderBrush="{StaticResource SG.Hover}" BorderThickness="0,0,0,1">
+                                                <Grid>
+                                                    <!-- Keep these widths the same as in the headings -->
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="150"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="60"/>
+                                                        <ColumnDefinition Width="82"/>
+                                                        <ColumnDefinition Width="82"/>
+                                                        <ColumnDefinition Width="82"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0" Text="{Binding part}" Style="{StaticResource Word}"/>
+                                                    <TextBlock Grid.Column="1" Text="{Binding material}" Style="{StaticResource Word}"
+                                                               ToolTip="{Binding material}"/>
+                                                    <TextBlock Grid.Column="2" Text="{Binding pieces}" Style="{StaticResource Number}"/>
+                                                    <TextBlock Grid.Column="3" Text="{Binding length}" Style="{StaticResource Number}"/>
+                                                    <TextBlock Grid.Column="4" Text="{Binding width}" Style="{StaticResource Number}"/>
+                                                    <TextBlock Grid.Column="5" Text="{Binding thickness}" Style="{StaticResource Number}"/>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </DockPanel>
+    </Border>
+</Window>

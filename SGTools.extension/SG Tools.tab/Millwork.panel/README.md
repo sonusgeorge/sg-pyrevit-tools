@@ -5,10 +5,10 @@
 The start of a set of tools for custom millwork families. It has three buttons:
 
 - **Base Cabinet** makes a base cabinet from separate panels, with 0 to 5 shelves and 0 to 2 doors. The window shows a 3D preview of the cabinet with its dimensions while you type, and you can turn it and zoom in. You can choose a material for the cabinet and one for the doors. The sizes, the materials and the numbers of shelves and doors can be changed later in Revit, and the panels follow.
-- **Cut List** lists the panels to cut, with their material, for the cabinets in a project.
+- **Cut List** lists the panels to cut, with their material, for the cabinets in a project. It can put the list on the cabinet sheets and save it for Excel.
 - **Cabinet Sheet** makes one or two sheets of a cabinet with six drawings, dimensions and labels.
 
-**Status:** The newest versions add materials: Base Cabinet 0.9, Cut List 0.2 and Cabinet Sheet 0.5. They were used by hand in Revit 2027. In Revit 2024 they were only tested by a script, with stand-ins for the clicks; earlier versions (Base Cabinet 0.8, Cut List 0.1 and Cabinet Sheet 0.3) were used by hand there. Cabinet Sheet 0.6, with the sections and the second sheet, was used by hand in Revit 2027, and not tried in Revit 2024 at all. All three buttons are written to be compatible with 2024 to 2027.
+**Status:** The newest versions add materials: Base Cabinet 0.9, Cut List 0.2 and Cabinet Sheet 0.5. They were used by hand in Revit 2027. In Revit 2024 they were only tested by a script, with stand-ins for the clicks; earlier versions (Base Cabinet 0.8, Cut List 0.1 and Cabinet Sheet 0.3) were used by hand there. Cabinet Sheet 0.6, with the sections and the second sheet, was used by hand in Revit 2027, and not tried in Revit 2024 at all. The newest versions, Cut List 0.3 (a window, and the list on the sheet) and Cabinet Sheet 0.7 (which keeps that list up to date), were used by hand in Revit 2027, and not tried in Revit 2024 at all. All three buttons are written to be compatible with 2024 to 2027.
 
 ## What the Base Cabinet button does
 
@@ -147,10 +147,10 @@ The type keeps its name when you change its sizes there, so rename it to match. 
 
 ## What the Cut List button does
 
-1. It lists the Base Cabinets you selected. If no Base Cabinet is selected, it lists every one in the project. It changes nothing in the model.
-2. pyRevit's output window opens with one table for each cabinet type. For two cabinets with the starting sizes of a metric project, with Birch plywood as the cabinet material and Oak for the doors:
+1. It lists the Base Cabinets you selected. If no Base Cabinet is selected, it lists every one in the project.
+2. A window opens with one table for each cabinet type. For two cabinets with the starting sizes of a metric project, with Birch plywood as the cabinet material and Oak for the doors:
 
-   | Part | Material | Pieces | Length (mm) | Width (mm) | Thickness (mm) |
+   | Part | Material | Pieces | Length | Width | Thickness |
    | --- | --- | ---: | ---: | ---: | ---: |
    | Side | Birch plywood | 4 | 770 | 553.65 | 20 |
    | Bottom | Birch plywood | 2 | 560 | 553.65 | 20 |
@@ -161,7 +161,20 @@ The type keeps its name when you change its sizes there, so rename it to match. 
    | Toe kick front/back | Birch plywood | 4 | 600 | 100 | 20 |
    | Toe kick end | Birch plywood | 4 | 470 | 100 | 20 |
 
-3. It asks whether to save the list as a CSV file, which opens in Excel. The file has all the types in one table, with the cabinet type and the number of cabinets in the first two columns.
+3. Beside the name of each type it says which sheet the list is on, or that there is no sheet yet.
+4. **Add to sheet** puts each table on the sheets of its type (see below).
+5. **Save CSV** asks where to save a file that opens in Excel. The file has all the types in one table, with the cabinet type and the number of cabinets in the first two columns.
+6. The window stays open until you click **Close**. If a sheet got a table, the first of those sheets opens then.
+
+### The cut list on the sheet
+
+- A type needs its sheets first. Make them with Cabinet Sheet. A type without sheets is skipped, and the window says so.
+- The table on the sheet is for **one** cabinet, because the sheet shows one. The title says so: `CUT LIST FOR 1 CABINET, W600 H870 D560 S2 DR2, SIZES IN MM`. The window and the CSV file count all the listed cabinets.
+- It goes in an empty place on the sheets, at the bottom if it can. The letters are as large as fit there, up to the size of the labels. If there is no room at all, the table gets a sheet of its own with the same title block, such as `Base Cabinet W600 H870 D560 S2 DR2 - CUT LIST`.
+- You can move the table. It does not update by itself, so click **Add to sheet** again after a change. It then gets the new numbers, and stays where you put it, with the same letters. The window says `with old numbers` when a table is behind.
+- Cabinet Sheet updates the table too when it makes the sheets again. If its old place is not free any more, the table goes to another one.
+- Do not type in the table, because the next update replaces its texts.
+- One Undo takes back the table of one type. Disassemble deletes the table together with the sheets.
 
 Good to know:
 
@@ -172,7 +185,7 @@ Good to know:
 - Length is always the longer side. It says nothing about the direction of the wood grain.
 - The sizes are read from each cabinet's type, so changes made in Edit Type are included. Shelves and doors that are not shown are left out.
 - Cabinets made by an earlier version are listed too.
-- The list is not a Revit schedule and does not update by itself. Run it again after a change.
+- Nothing updates by itself. Run it again after a change.
 - If you select a Revit group, the cabinets inside it are not seen as selected. With nothing selected, cabinets in groups are listed, and so are those in every design option.
 - Cabinets in an assembly are listed too, such as the ones that have a sheet.
 - It does not cover edge banding, saw cuts or fitting the parts onto sheets.
@@ -232,8 +245,9 @@ A Revit **assembly** holds one or more elements that are built as one item, and 
 | A material in Edit Type | The views show it. The labels still say the old one. |
 | Another type for that cabinet | Some dimensions are lost, and the sheets keep their old names. |
 | The cabinet is moved or turned | The views stay at the old place. |
+| Anything that changes the cut list | A cut list on the sheet keeps its old numbers. |
 
-Run the button again on that cabinet. It says that the sheets are out of date, with two choices: **Make them again** or **Leave them as they are**. A sheet with four views, from before version 0.6, counts as out of date too.
+Run the button again on that cabinet. It says that the sheets are out of date, with two choices: **Make them again** or **Leave them as they are**. A sheet with four views, from before version 0.6, counts as out of date too, and so do sheets with a cut list that has old numbers.
 
 Making them again replaces the views of the cabinet. **Anything you added inside those views is lost.** The sheets keep their numbers, their title blocks, and the texts and views of the project you put on them. Other views of the same assembly on those sheets are removed and not made again. If a second sheet is needed now, it is added. If it is not needed any more, it is deleted, unless you put something on it. One Undo takes it all back.
 
@@ -256,9 +270,11 @@ Good to know:
 | `lib/sgtools/preview.py` | Draws the boxes and dimensions in the window, and turns, zooms and moves them with the mouse. It knows nothing about cabinets, so other tools can use it. |
 | `lib/sgtools/millworkrevit.py` | The Revit side. It turns the lists into parameters, formulas, reference planes, labelled dimensions and solids, and locks every face to its plane. It also saves, checks and loads the family file, and makes a type for each size and material. It finds the materials of the project and adds new ones. For the cut list and the sheet, it finds the placed cabinets and reads their types. |
 | `lib/sgtools/sheetrevit.py` | Makes the sheets: the assembly, the views, the dimensions, the labels, and their places on the paper. `choose_layout` tries one sheet and two sheets at each scale, the largest scale first. `arrange` gives each label a height at which its arrow can be straight. It compares each dimension with the size it should show, and undoes the sheets if one is wrong. It also finds out whether sheets are out of date, and makes them again. |
+| `lib/sgtools/sheettable.py` | Puts the cut list on the sheets. Revit can't count the panels inside one family, so the table is a schedule with a filter that finds nothing, and all its rows are texts in the title part. `free_spot` finds an empty place by trying only places that touch the border or something on the sheet. `write_table` writes the rows, also over old ones. `make_again` takes the table off, lets `sheetrevit.py` make the sheets again, and puts it back. |
 | `Base Cabinet.pushbutton/BaseCabinetWindow.xaml` | The layout of the window. |
 | `Base Cabinet.pushbutton/script.py` | The button. It shows the window, draws the preview again after each change, asks the questions, and calls the other files in order. |
-| `Cut List.pushbutton/script.py` | The button. It finds the cabinets, shows the tables and saves the CSV file. |
+| `Cut List.pushbutton/CutListWindow.xaml` | The layout of the window. It describes one table and one row, and WPF repeats them for each type and each part. |
+| `Cut List.pushbutton/script.py` | The button. It finds the cabinets, shows the window, saves the CSV file, and says what was put on the sheets. |
 | `Cabinet Sheet.pushbutton/script.py` | The button. It finds the cabinets, asks the questions, makes the sheets and says what was made. |
 
 A parameter moves a plane through its labelled dimension, and the plane moves the panels locked to it. This is the same as building the family by hand with reference planes, dimensions and the Align tool.
@@ -296,10 +312,10 @@ Use a metric test project, and an imperial one for steps 15 to 17. After getting
 
 For Cut List:
 
-23. Select nothing and click Cut List. The window should say how many cabinets the project has, with one table for each type. Compare a few sizes with the cabinet. Click No. Only the window should stay.
+23. Select nothing and click Cut List. The window should say how many cabinets the project has, with one table for each type. Compare a few sizes with the cabinet. Click Close.
 24. Select two cabinets of one type and click it. Only that type should be listed, with twice the pieces of one cabinet.
-25. Click Yes and save the file. A teal banner should say where it is. Open it in Excel: each size should be in its own column.
-26. Leave that file open in Excel, run it again and save over it. It should say that the file could not be saved.
+25. Click Save CSV and save the file. A green message should say where it is, and the window should stay open. Open it in Excel: each size should be in its own column.
+26. Leave that file open in Excel and save over it. A red message should say that the file could not be saved. Close it in Excel and click Save CSV again.
 27. In Edit Type, change Shelf Count and Width, and run it again. The list should follow.
 28. Run it in an imperial project. The sizes should be in inches with fractions, such as `23 3/4"`.
 29. Run it in a project without base cabinets, and with a family open in the family editor. Each should give a message.
@@ -351,13 +367,26 @@ For the sections and the second sheet (Cabinet Sheet 0.6):
 63. With an A3 title block, all six drawings of a 600 wide cabinet should be on one sheet.
 64. Make a cabinet with two sheets much smaller, such as 300 x 500 x 300, and make the sheets again on A1. One sheet should be left.
 
+For the cut list on the sheet (Cut List 0.3, Cabinet Sheet 0.7):
+
+65. Run Cut List on a cabinet without sheets and click Add to sheet. A red message should say to run Cabinet Sheet first.
+66. Make its sheets with Cabinet Sheet. Run Cut List again: beside the type it should say `Not yet on A101, A102`. Click Add to sheet, then Close. The sheet with the table should open.
+67. Look at the table. The title should say that it is for 1 cabinet, no text should be cut off or on two lines, and the table should touch nothing.
+68. Place a second cabinet of that type and run Cut List. The window should count two, and the table on the sheet still one.
+69. Move the table on the sheet. Change Width in Edit Type and run Cut List. It should say `with old numbers`. Click Add to sheet: the numbers should be new, and the table should be where you put it.
+70. Change Shelf Count and run Cabinet Sheet. It should say that the sheets are out of date. Make them again: the drawings and the table should both be right.
+71. Use an A3 title block. The table should get a sheet of its own if it does not fit beside the drawings.
+72. Click Undo after Add to sheet. The table should be gone, and nothing else.
+
 In Revit 2027, steps 49 to 52 and 55 to 57 were done by hand (in step 55 the saved file was not checked). The question about the old family file (step 58) came in the project of step 49. Steps 53 and 54 were only run by a script, and in Revit 2024 so were all of them except step 58, which was not run there.
 
 Cabinet Sheet 0.6 was used by hand in Revit 2027. Also in Revit 2027, a script with stand-ins for the clicks made sheets on A0 to A4, made them again, and tried an imperial project.
 
 With Cabinet Sheet 0.4, step 42 was done in Revit 2027. With version 0.3, step 39 was done in Revit 2024 and 2027. Making sheets, making them again (also after moving or turning the cabinet) and an imperial project were tested in Revit 2027 by a script, with stand-ins for the clicks.
 
-With Cut List 0.1, the list was shown in Revit 2024 and 2027 (step 23), and saved in Revit 2027 (step 25). Steps 24, 26, 28 and 29 were only run in an automated test, with stand-ins for the clicks. Step 27 has not been tried yet.
+Cut List 0.3 and Cabinet Sheet 0.7 were used by hand in Revit 2027. Also in Revit 2027, a script with stand-ins for the clicks put tables on A0 to A4 sheets and in an imperial project, updated them, and made the sheets again.
+
+With Cut List 0.1, which had no window of its own, the list was shown in Revit 2024 and 2027 (step 23), and saved in Revit 2027 (step 25). Steps 24, 26, 28 and 29 were only run in an automated test, with stand-ins for the clicks. Step 27 has not been tried yet.
 
 With Base Cabinet 0.7, steps 30 to 34 were done in Revit 2024 and 2027.
 
@@ -370,7 +399,9 @@ With Base Cabinet 0.6, these were done in Revit 2024 and 2027: updating a projec
 - **The button is missing, or a module is not found:** reload pyRevit.
 - **"The Metric Casework template was not found":** check File > Options > File Locations > Default path for family template files.
 - **"The family could not be made":** click Show details. The usual cause is a save folder that can't be written to. Pick another one with Change.
-- **"The file could not be saved" (Cut List):** the old file is usually still open in Excel. Close it there and run the button again.
+- **"The file could not be saved" (Cut List):** the old file is usually still open in Excel. Close it there and click Save CSV again.
+- **A type "does not fit on" its sheet (Cut List):** a long material name can make the table wider than an A4 sheet. Use a larger title block, or a shorter name.
+- **A type "is not changed, because something went wrong" (Cut List):** the reason is behind it. Nothing was changed for that type.
 - **A cabinet "has no sheet, because something went wrong", or "the old drawings are still there, because something went wrong" (Cabinet Sheet):** click Show details for the reason. Nothing was changed for that cabinet.
 - **Revit says "References ... are no longer parallel" while the family is updated:** this was seen when the parts of a family had other internal numbers than the family in the project. It may still happen in a project with cabinet sheets that was made in an older Revit and then upgraded, which was not tested. Click Cancel, and keep that project on its old family.
 - **"The family file is open in Revit":** save and close `Base Cabinet.rfa`, then run the button again.
