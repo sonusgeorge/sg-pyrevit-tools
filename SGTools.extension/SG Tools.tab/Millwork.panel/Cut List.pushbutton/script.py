@@ -77,6 +77,15 @@ def show(lists, about, headings, imperial):
             column_data_align_styles=sides)
 
 
+def plain_text(name):
+    """A name for the CSV file. Excel runs a text that starts with one of
+    these signs as a formula, and a name can come from somebody else's
+    model. With a ' in front it stays a text. A dash alone is safe."""
+    if name != "-" and name[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + name
+    return name
+
+
 def save_csv(path, lists, headings, imperial):
     """Save the cut lists as one table in a CSV file: a text file with a
     line for each row and commas between the columns. The first two
@@ -92,7 +101,9 @@ def save_csv(path, lists, headings, imperial):
         writer.writerow(["Cabinet type", "Cabinets"] + headings)
         for type_name, how_many, rows in lists:
             for row in rows:
-                writer.writerow([type_name, how_many] + row_texts(row, imperial))
+                texts = row_texts(row, imperial)
+                texts[1] = plain_text(texts[1])  # the material
+                writer.writerow([plain_text(type_name), how_many] + texts)
 
 
 # ---------------------------------------------------------------- the steps
