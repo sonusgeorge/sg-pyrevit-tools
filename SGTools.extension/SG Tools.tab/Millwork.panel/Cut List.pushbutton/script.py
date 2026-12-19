@@ -25,8 +25,9 @@ Good to know:
   direction of the wood grain.
 - A dash means that no material was chosen. Choose it in the Base
   Cabinet window, or later in Edit Type.
-- Changes you made in Edit Type are included. Shelves and doors
-  that are not shown are left out.
+- Changes you made in Edit Type are included. Shelves, doors and
+  drawer fronts that are not shown are left out. A drawer over doors
+  adds a drawer rail.
 - A type without sheets is skipped. Run Cabinet Sheet first.
 - The table goes in an empty place on the sheet, with letters as
   large as fit there. If there is no room, it gets a sheet of its
@@ -38,8 +39,8 @@ Good to know:
 - One Undo takes back the table of one cabinet type.
 - Cabinets inside a selected group are not seen as selected.
 ____________________________________________________________________
-Version 0.3 (December 2026). Tested in Revit 2027. Version 0.1 was
-also tested in Revit 2024."""
+Version 0.4 (December 2026), drawer fronts. Not yet tested by hand.
+Version 0.3 was tested in Revit 2027, version 0.1 also in 2024."""
 __title__ = "Cut\nList"
 __author__ = "Sonu George"
 

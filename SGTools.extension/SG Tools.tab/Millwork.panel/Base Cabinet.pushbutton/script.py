@@ -3,17 +3,17 @@ __doc__ = """Make a base cabinet from separate panels and place it.
 ____________________________________________________________________
 What it does:
 Makes a Casework family called "Base Cabinet" from ten panels: the
-sides, bottom, top rails, back and toe kick, with 0 to 5 shelves
-and 0 to 2 doors. Each size you ask for becomes a type of that
-family, such as "W600 H870 D560 S1 DR2" (1 shelf, 2 doors), with
-inches in an imperial project. You can choose a material for the
-cabinet and one for the doors. All of it can be changed later in
-Edit Type.
+sides, bottom, top rails, back and toe kick, with 0 to 5 shelves,
+0 to 2 doors and 0 to 4 drawers. Each size you ask for becomes a
+type of that family, such as "W600 H870 D560 S1 DR2 DW1" (1 shelf,
+2 doors, 1 drawer), with inches in an imperial project. You can
+choose a material for the cabinet and one for the doors and drawer
+fronts. All of it can be changed later in Edit Type.
 ____________________________________________________________________
 How to use:
 1. Open a floor plan and click this button.
-2. Type the sizes and how many shelves and doors. The picture
-   shows the cabinet while you type.
+2. Type the sizes and how many shelves, doors and drawers. The
+   picture shows the cabinet while you type.
 3. Choose the materials below the picture, or leave them at None.
    Click Create.
 4. The first time, pick the folder to save the family in. The
@@ -32,6 +32,10 @@ Good to know:
 - The shelves are evenly spaced.
 - The doors stand in front of the box. Depth is the size without
   them.
+- Drawers: with doors, one drawer goes at the top, over the doors,
+  with a rail between them. Without doors, the drawers fill the
+  front: the top one is Top drawer height, the others share the
+  rest. Only the drawer fronts are drawn so far.
 - You can type a material that is not in the list. The window then
   says "new", and Create adds it to the project in plain grey.
 - Same size, other material: the tool asks whether to change that
@@ -42,8 +46,8 @@ Good to know:
   before it uses or replaces it.
 - Shift+click to make the family file again.
 ____________________________________________________________________
-Version 0.9 (December 2026). Tested in Revit 2027. Version 0.8 was
-also tested in Revit 2024."""
+Version 0.10 (December 2026), drawers. Not yet tested by hand.
+Version 0.9 was tested in Revit 2027, version 0.8 also in 2024."""
 __title__ = "Base\nCabinet"
 __author__ = "Sonu George"
 
@@ -123,8 +127,9 @@ def pick_folder(owner=None):
 # ---------------------------------------------------------------- the window
 
 class BaseCabinetWindow(forms.WPFWindow):
-    """Asks for the cabinet's sizes, shelves, doors and materials. After it
-    closes, 'result' is a cabinet.BaseCabinet, or None if it was cancelled.
+    """Asks for the cabinet's sizes, shelves, doors, drawers and materials.
+    After it closes, 'result' is a cabinet.BaseCabinet, or None if it was
+    cancelled.
     'imperial' is True if a plain number means inches, False for mm.
     'material_names' are the materials the project has."""
 
@@ -157,11 +162,16 @@ class BaseCabinetWindow(forms.WPFWindow):
                 self.boxes[key].Text = imperial_start
             else:
                 self.boxes[key].Text = metric_start
-        # The numbers of shelves and doors are not sizes, so they are not
-        # in FIELDS. Beside their boxes it says what they can be.
+        # The top drawer's height is a size, but not in FIELDS.
+        key, _parameter, metric_start, imperial_start = cabinet.TOP_DRAWER_FIELD
+        self.boxes[key] = self.top_drawer_height_tb
+        self.boxes[key].Text = imperial_start if imperial else metric_start
+        # The numbers of shelves, doors and drawers are not sizes, so they
+        # are not in FIELDS. Beside their boxes it says what they can be.
         for key, start, most in [
                 ("shelf_count", cabinet.START_SHELVES, cabinet.MAX_SHELVES),
-                ("door_count", cabinet.START_DOORS, cabinet.MAX_DOORS)]:
+                ("door_count", cabinet.START_DOORS, cabinet.MAX_DOORS),
+                ("drawer_count", cabinet.START_DRAWERS, cabinet.MAX_DRAWERS)]:
             self.boxes[key] = getattr(self, key + "_tb")
             self.boxes[key].Text = start
             getattr(self, key + "_hint").Text = "0 to {0}".format(most)
@@ -205,8 +215,9 @@ class BaseCabinetWindow(forms.WPFWindow):
             return
         self.preview.show(
             cabinet.panel_boxes(result.sizes, result.shelf_count,
-                                result.door_count),
-            [door[0] for door in cabinet.DOORS],  # to see through
+                                result.door_count, result.drawer_count),
+            # The doors and drawer fronts, to see through
+            [front[0] for front in cabinet.DOORS + cabinet.DRAWERS],
             cabinet.dimensions(result))
 
     def box_entered(self, sender, args):
@@ -253,7 +264,11 @@ class BaseCabinetWindow(forms.WPFWindow):
         self.redraw()
 
     def count_changed(self, sender, args):
-        """Runs when the number of shelves or doors changes."""
+        """Runs when the number of shelves, doors or drawers changes. The
+        top drawer's height is greyed out when there are no drawers."""
+        if sender.Name == "drawer_count_tb":
+            count = cabinet.read_count(sender.Text, cabinet.MAX_DRAWERS)
+            self.top_drawer_height_tb.IsEnabled = count != 0
         self.notice.Visibility = Visibility.Collapsed
         self.redraw()
 
@@ -447,7 +462,7 @@ if doc.IsFamilyDocument:
                         "placed there.",
                 exitscript=True)
 
-# 2. Ask for the sizes, shelves, doors and materials. The sizes are in the
+# 2. Ask for the sizes, shelves, doors, drawers and materials. The sizes are in the
 #    project's unit: inches in an imperial project, mm in a metric one.
 #    The window checks everything before it closes. Cancel, Esc or the x
 #    stops the tool. Remember the materials for the next time.
@@ -474,9 +489,12 @@ if family is not None:
 is_ours = family is not None and millworkrevit.is_our_cabinet(doc, family)
 is_ready = is_ours and millworkrevit.is_up_to_date(doc, family)
 if is_ours and not is_ready:
-    missing = "materials"
+    missing = "drawers"
     if not millworkrevit.has_parameters(doc, family, [cabinet.DOOR_COUNT]):
-        missing = "doors or materials"
+        missing = "doors, materials or drawers"
+    elif not millworkrevit.has_parameters(doc, family,
+                                          millworkrevit.MATERIALS):
+        missing = "materials or drawers"
     ask("Update the family \"{}\" in this project?".format(cabinet.FAMILY_NAME),
         "An earlier version of this tool made it, without {0}.\nYes loads "
         "the new one. Cabinets that are already placed stay as they are and "
