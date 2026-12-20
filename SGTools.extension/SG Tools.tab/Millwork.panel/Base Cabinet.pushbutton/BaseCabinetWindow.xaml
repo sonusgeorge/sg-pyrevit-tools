@@ -146,6 +146,7 @@
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
                         <TextBlock Text="Cabinet material" Style="{StaticResource MaterialName}"
@@ -157,6 +158,11 @@
                                    ToolTip="The doors and the drawer fronts"/>
                         <ComboBox Grid.Row="1" Grid.Column="1" x:Name="door_material_cb" Style="{StaticResource MaterialBox}"/>
                         <TextBlock Grid.Row="1" Grid.Column="2" x:Name="door_material_new" Style="{StaticResource NewMark}"/>
+
+                        <TextBlock Grid.Row="2" Text="Drawer box material" Style="{StaticResource MaterialName}"
+                                   ToolTip="The sides, front, back and bottom of the drawer boxes"/>
+                        <ComboBox Grid.Row="2" Grid.Column="1" x:Name="drawer_box_material_cb" Style="{StaticResource MaterialBox}"/>
+                        <TextBlock Grid.Row="2" Grid.Column="2" x:Name="drawer_box_material_new" Style="{StaticResource NewMark}"/>
                     </Grid>
                 </StackPanel>
             </Border>

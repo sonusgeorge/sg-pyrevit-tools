@@ -27,7 +27,8 @@ Good to know:
 - Lines A, B and C show where the sections are cut. The point of
   the dashed lines on two doors is at the hinges. One door has no
   dashed lines, because the tool does not know its hinge side.
-  Drawer fronts get a size for each front beside the front view.
+  Drawer fronts get a size for each front beside the front view,
+  and the drawer boxes a label in section B.
 - The letters suit the sheet: 2.5 mm on A4 and A3, 3.5 on A2, 5 on
   A1 and 7 on A0, or 3/32" to 1/4" in an imperial project. For that
   the tool adds its own text and dimension style to the project,
@@ -51,7 +52,8 @@ Good to know:
 - A cabinet in a group can't be used.
 - One Undo takes back the sheets of one cabinet type.
 ____________________________________________________________________
-Version 0.8 (December 2026), drawer fronts. Not yet tested by hand.
+Version 0.8 (December 2026), drawer fronts and boxes. Drawer fronts
+tested by hand in Revit 2027, drawer boxes not yet.
 Version 0.7 was tested in Revit 2027, version 0.3 also run in 2024."""
 __title__ = "Cabinet\nSheet"
 __author__ = "Sonu George"

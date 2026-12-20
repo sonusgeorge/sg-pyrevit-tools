@@ -4,11 +4,11 @@
 
 The start of a set of tools for custom millwork families. It has three buttons:
 
-- **Base Cabinet** makes a base cabinet from separate panels, with 0 to 5 shelves, 0 to 2 doors and 0 to 4 drawer fronts. The window shows a 3D preview of the cabinet with its dimensions while you type, and you can turn it and zoom in. You can choose a material for the cabinet and one for the doors and drawer fronts. The sizes, the materials and the numbers of shelves, doors and drawers can be changed later in Revit, and the panels follow.
+- **Base Cabinet** makes a base cabinet from separate panels, with 0 to 5 shelves, 0 to 2 doors and 0 to 4 drawers, each a front with a box behind it. The window shows a 3D preview of the cabinet with its dimensions while you type, and you can turn it and zoom in. You can choose a material for the cabinet, one for the doors and drawer fronts, and one for the drawer boxes. The sizes, the materials and the numbers of shelves, doors and drawers can be changed later in Revit, and the panels follow.
 - **Cut List** lists the panels to cut, with their material, for the cabinets in a project. It can put the list on the cabinet sheets and save it for Excel.
 - **Cabinet Sheet** makes one or two sheets of a cabinet with six drawings, dimensions and labels.
 
-**Status:** On the `drawers` branch, Base Cabinet 0.10, Cut List 0.4 and Cabinet Sheet 0.8 add drawer fronts (round 14a, see "Drawers" below). They were checked by a script in Revit 2027, not yet used by hand, and not tried in Revit 2024. Before that, versions added materials: Base Cabinet 0.9, Cut List 0.2 and Cabinet Sheet 0.5. They were used by hand in Revit 2027. In Revit 2024 they were only tested by a script, with stand-ins for the clicks; earlier versions (Base Cabinet 0.8, Cut List 0.1 and Cabinet Sheet 0.3) were used by hand there. Cabinet Sheet 0.6, with the sections and the second sheet, was used by hand in Revit 2027, and not tried in Revit 2024 at all. The newest versions, Cut List 0.3 (a window, and the list on the sheet) and Cabinet Sheet 0.7 (which keeps that list up to date), were used by hand in Revit 2027, and not tried in Revit 2024 at all. All three buttons are written to be compatible with 2024 to 2027.
+**Status:** On the `drawers` branch, Base Cabinet 0.10, Cut List 0.4 and Cabinet Sheet 0.8 add drawers (see "Drawers" below): the fronts in round 14a, used by hand in Revit 2027, and the boxes behind them in round 14b, so far only checked by a script in Revit 2027. Neither is tried in Revit 2024 yet. Before that, versions added materials: Base Cabinet 0.9, Cut List 0.2 and Cabinet Sheet 0.5. They were used by hand in Revit 2027. In Revit 2024 they were only tested by a script, with stand-ins for the clicks; earlier versions (Base Cabinet 0.8, Cut List 0.1 and Cabinet Sheet 0.3) were used by hand there. Cabinet Sheet 0.6, with the sections and the second sheet, was used by hand in Revit 2027, and not tried in Revit 2024 at all. The newest versions, Cut List 0.3 (a window, and the list on the sheet) and Cabinet Sheet 0.7 (which keeps that list up to date), were used by hand in Revit 2027, and not tried in Revit 2024 at all. All three buttons are written to be compatible with 2024 to 2027.
 
 ## What the Base Cabinet button does
 
@@ -41,7 +41,7 @@ The start of a set of tools for custom millwork families. It has three buttons:
 
    Width, height and depth always show as dimensions. Toe kick height, toe kick setback and panel thickness show while the cursor is in their box. The size of the box you are in is teal. A dimension that you look at end-on is left out. Depth is the size without the doors.
 
-   Below the picture are two lists, **Cabinet material** and **Door material**. See "Materials" below.
+   Below the picture are three lists, **Cabinet material**, **Door material** and **Drawer box material**. See "Materials" below.
 2. When you click **Create**, the sizes are checked. If one is wrong, or the panels, shelves or doors would not fit, a red message says which and why, and the window stays open. No size can be larger than 3000 mm (118"), which catches 600 typed in an imperial project.
 3. If the project has no **Base Cabinet** family yet, it is loaded from the saved family file. If there is no such file yet, it is made from Revit's **Metric Casework** template first. See "The saved family file" below.
 4. Your size becomes a type of that family, such as `W600 H870 D560 S1 DR1 DW1`. S is the number of shelves, DR the number of doors and DW the number of drawers, with an E for equal drawers (`DW3E`). Without doors there is no DR, and without drawers no DW. In an imperial project it is `W24" H34 1/2" D24" S1 DR1 DW1`. If the project has a type with exactly these sizes and materials already, that one is used.
@@ -57,8 +57,9 @@ If the project has a family made by an earlier version (0.2 to 0.8), it offers t
 
 | List | What gets it |
 | --- | --- |
-| Cabinet material | Every part except the doors and drawer fronts, so the drawer rail too |
+| Cabinet material | Every part except the doors, the drawer fronts and the drawer boxes, so the drawer rail too |
 | Door material | The doors and the drawer fronts |
+| Drawer box material | The sides, fronts, backs and bottoms of the drawer boxes. Greyed out without drawers. |
 
 - The lists show the materials of the project, with **None** at the top. They start with what you chose last time, if this project has it, and otherwise with None.
 - You can also type a name. If the project does not have that material, **new** shows beside it, and Create adds it as a plain light grey material. Give it a better look later with Manage > Materials.
@@ -66,7 +67,7 @@ If the project has a family made by an earlier version (0.2 to 0.8), it offers t
 - Capitals make no difference: `oak` finds `Oak`.
 - A name can't have any of these: ``\ : { } [ ] | ; < > ? ` ~``. Revit does not allow them.
 
-The materials belong to the type, as **Cabinet Material** and **Door Material** in Edit Type. Two cabinets of the same size in different materials therefore need two types. If the project has your size in another material, the tool asks:
+The materials belong to the type, as **Cabinet Material**, **Door Material** and **Drawer Box Material** in Edit Type. Two cabinets of the same size in different materials therefore need two types. If the project has your size in another material, the tool asks:
 
 | Choice | What happens |
 | --- | --- |
@@ -142,36 +143,61 @@ Seen from the side, without the doors:
 
 ## Drawers
 
-Round 14a draws the drawer **fronts** only. The drawer boxes behind them come in round 14b.
+Each drawer is a **front** (round 14a) with a **box** behind it (round 14b, see "Drawer boxes" below).
 
 - **With doors**, there can be one drawer, at the top, over the doors. Its front is Top Drawer Height tall (150 mm or 6" to start). The doors get shorter by that and one Door Gap. Behind the gap between them is a flat **drawer rail**, as wide as the top rails and as thick as the panels, in the cabinet material. The shelves share the space under that rail.
 - **Without doors**, the drawers fill the front, 1 to 4 of them. The top one is Top Drawer Height tall, and the others share the rest equally. With **Equal drawers** ticked, all of them are equally high and Top Drawer Height is not used. A single drawer fills the whole front. There are no shelves behind a stack of drawers.
 - When you change the drawer count from 0 or 1 to 2 or more, the window sets the doors and shelves to 0 and ticks Equal drawers, and a teal note says so. Going back to 1 drawer does not bring the doors back.
 - The fronts have the same gaps as the doors: Door Gap between two fronts, and half of it at the outer edges.
-- No front can be lower than 50 mm (2"). The window says how high the top drawer can be.
+- No front can be lower than 50 mm (2"), and a drawer front must also leave room for its box (see below): about 99 mm with 20 mm panels. The window says how high the top drawer can be.
 - In Edit Type, Drawer Count, Top Drawer Height and Equal Drawers are with the other sizes. Revit does not run the window's checks there: with doors, a Drawer Count above 1 shows one drawer, and more than 4 shows 4.
+
+### Drawer boxes
+
+Behind each drawer front is a box: two sides, a box front and a back between them, and a bottom under all four, all butt-jointed. It is made to run on side-mount slides, which are not drawn.
+
+| Size (type parameter) | Metric project | Imperial project | What it does |
+| --- | --- | --- | --- |
+| Slide Clearance | 12.7 mm | 1/2" | Room for a slide on each side, between the box and the cabinet side |
+| Drawer Box Thickness | 15 mm | 1/2" | The sides, box front and back |
+| Drawer Bottom Thickness | 6 mm | 1/4" | The bottom |
+| Drawer Box Gap | 6 mm | 1/4" | The space above and below the box, where it passes the bottom panel, the top rails or the drawer rail |
+| Drawer Box Rear Gap | 10 mm | 3/8" | The least space between the box and the back |
+| Slide Length Step | 50 mm | 2" | Slides are sold in these steps. The box is a whole number of them deep. |
+
+- **Width:** the space between the cabinet sides, less Slide Clearance on each side.
+- **Depth:** from the front edge of the cabinet to the back, less Drawer Box Rear Gap, rounded down to whole steps. A 560 mm deep cabinet gets a 500 mm box, and a 24" one a 22" box.
+- **Height:** the box stays the same distance inside the top and bottom edges of its front: a panel thickness, less half the Door Gap, plus Drawer Box Gap. With 20 mm panels that is 24.5 mm, so a 150 mm front has a box 101 mm high. That distance is what lets the lowest box of a stack pass over the bottom panel.
+- Every box must be at least 50 mm (2") high and wide. The window says so when a front or the width is too small.
+- The box sizes are not in the window. Change them in Edit Type.
 
 ## Changing a size later
 
-Select a cabinet and click **Edit Type**. Width, Height, Depth, Panel Thickness, Back Thickness, Rail Width, Toe Kick Height, Toe Kick Setback, Shelf Count, Shelf Setback, Shelf Side Gap, Door Count, Door Gap, Drawer Count, Top Drawer Height, Equal Drawers, Cabinet Material and Door Material are all type parameters, so a change applies to every cabinet of that type. To change only one cabinet, duplicate the type first.
+Select a cabinet and click **Edit Type**. Width, Height, Depth, Panel Thickness, Back Thickness, Rail Width, Toe Kick Height, Toe Kick Setback, Shelf Count, Shelf Setback, Shelf Side Gap, Door Count, Door Gap, Drawer Count, Top Drawer Height, Equal Drawers, the six drawer box sizes, Cabinet Material, Door Material and Drawer Box Material are all type parameters, so a change applies to every cabinet of that type. To change only one cabinet, duplicate the type first.
 
-All five shelves, both doors, four drawer fronts and the drawer rail are always in the family. Shelf Count, Door Count and Drawer Count decide how many show, and formulas work out where they go. Those worked-out values are greyed out under Constraints.
+All five shelves, both doors, four drawer fronts with their boxes, and the drawer rail are always in the family. Shelf Count, Door Count and Drawer Count decide how many show, and formulas work out where they go. Those worked-out values are greyed out under Constraints.
 
 The type keeps its name when you change its sizes there, so rename it to match. Revit does not run this tool's checks in Edit Type: a size that can't work gives Revit's own error.
 
 ## What the Cut List button does
 
 1. It lists the Base Cabinets you selected. If no Base Cabinet is selected, it lists every one in the project.
-2. A window opens with one table for each cabinet type. For two cabinets with the starting sizes of a metric project, with Birch plywood as the cabinet material and Oak for the doors:
+2. A window opens with one table for each cabinet type. For two cabinets with the starting sizes of a metric project, with Birch plywood as the cabinet and drawer box material and Oak for the doors:
 
    | Part | Material | Pieces | Length | Width | Thickness |
    | --- | --- | ---: | ---: | ---: | ---: |
    | Side | Birch plywood | 4 | 770 | 553.65 | 20 |
    | Bottom | Birch plywood | 2 | 560 | 553.65 | 20 |
    | Top rail | Birch plywood | 4 | 560 | 101.6 | 20 |
+   | Drawer rail | Birch plywood | 2 | 560 | 101.6 | 20 |
    | Back | Birch plywood | 2 | 770 | 600 | 6.35 |
    | Shelf | Birch plywood | 2 | 556.83 | 528.25 | 20 |
-   | Door | Oak | 2 | 767 | 597 | 20 |
+   | Door | Oak | 2 | 614 | 597 | 20 |
+   | Drawer front | Oak | 2 | 597 | 150 | 20 |
+   | Drawer side | Birch plywood | 4 | 500 | 95 | 15 |
+   | Drawer box front | Birch plywood | 2 | 504.6 | 95 | 15 |
+   | Drawer back | Birch plywood | 2 | 504.6 | 95 | 15 |
+   | Drawer bottom | Birch plywood | 2 | 534.6 | 500 | 6 |
    | Toe kick front/back | Birch plywood | 4 | 600 | 100 | 20 |
    | Toe kick end | Birch plywood | 4 | 470 | 100 | 20 |
 
@@ -197,7 +223,7 @@ Good to know:
 - In the CSV file, a material or type name that starts with `=`, `+`, `-` or `@` gets a `'` in front. Without it, Excel would run the name as a formula.
 - Pieces is for all the listed cabinets of that type together.
 - Length is always the longer side. It says nothing about the direction of the wood grain.
-- The sizes are read from each cabinet's type, so changes made in Edit Type are included. Shelves, doors and drawer fronts that are not shown are left out. A drawer over doors adds the drawer rail.
+- The sizes are read from each cabinet's type, so changes made in Edit Type are included. Shelves, doors and drawers that are not shown are left out. A drawer over doors adds the drawer rail. Each drawer box adds two drawer sides, a drawer box front, a drawer back and a drawer bottom, in the drawer box material.
 - Cabinets made by an earlier version are listed too.
 - Nothing updates by itself. Run it again after a change.
 - If you select a Revit group, the cabinets inside it are not seen as selected. With nothing selected, cabinets in groups are listed, and so are those in every design option.
@@ -221,7 +247,7 @@ Good to know:
 
 - The panels that are cut are grey, with thicker lines.
 - Lines A and B in the plan and line C in the front show where the sections are cut. A goes between the two top rails, B through a door and not through the gap between two, and C just above a shelf.
-- With drawers, the front has a chain of sizes on the left: each drawer front and door from top to bottom, with the gaps. The front, the plan, Section C and the 3D view label the drawer fronts, and Section B the drawer rail.
+- With drawers, the front has a chain of sizes on the left: each drawer front and door from top to bottom, with the gaps. The front, the plan, Section C and the 3D view label the drawer fronts, and Section B the drawer rail and the drawer boxes.
 - With two doors, the front has dashed lines. Their point is at the hinges. One door has none, because the tool does not know its hinge side.
 - The labels stand on the right, between the top and the bottom of the cabinet. The arrows are straight. Only where texts would touch, one moves and its arrow gets a bend. With a long material name on a small sheet, labels can still stick out.
 - In a project in millimetres, the dimensions show tenths of a millimetre if needed.
@@ -294,7 +320,7 @@ Good to know:
 
 A parameter moves a plane through its labelled dimension, and the plane moves the panels locked to it. This is the same as building the family by hand with reference planes, dimensions and the Align tool.
 
-pyRevit remembers these settings for the Base Cabinet button: `family_folder`, `family_date_2027` (one for each Revit version: when the tool last saved or used the family file), and `casework_template` if you had to pick the template by hand. `cabinet_material` and `door_material` are the names you chose last.
+pyRevit remembers these settings for the Base Cabinet button: `family_folder`, `family_date_2027` (one for each Revit version: when the tool last saved or used the family file), and `casework_template` if you had to pick the template by hand. `cabinet_material`, `door_material` and `drawer_box_material` are the names you chose last.
 
 ## Test checklist
 

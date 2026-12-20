@@ -7,8 +7,9 @@ sides, bottom, top rails, back and toe kick, with 0 to 5 shelves,
 0 to 2 doors and 0 to 4 drawers. Each size you ask for becomes a
 type of that family, such as "W600 H870 D560 S1 DR2 DW1" (1 shelf,
 2 doors, 1 drawer), with inches in an imperial project. You can
-choose a material for the cabinet and one for the doors and drawer
-fronts. All of it can be changed later in Edit Type.
+choose a material for the cabinet, one for the doors and drawer
+fronts, and one for the drawer boxes. All of it can be changed
+later in Edit Type.
 ____________________________________________________________________
 How to use:
 1. Open a floor plan and click this button.
@@ -37,8 +38,11 @@ Good to know:
   with a rail between them. Without doors, the drawers fill the
   front: the top one is Top drawer height and the others share the
   rest, or with Equal drawers all are equally high. 2 or more
-  drawers set the doors and shelves to 0. Only the drawer fronts
-  are drawn so far.
+  drawers set the doors and shelves to 0.
+- Behind each drawer front is a drawer box, made to fit side-mount
+  slides, and as deep as a whole slide length (50 mm or 2" steps).
+  Its sizes, such as Slide Clearance and Drawer Box Thickness, are
+  in Edit Type. The slides themselves are not drawn.
 - You can type a material that is not in the list. The window then
   says "new", and Create adds it to the project in plain grey.
 - Same size, other material: the tool asks whether to change that
@@ -49,7 +53,8 @@ Good to know:
   before it uses or replaces it.
 - Shift+click to make the family file again.
 ____________________________________________________________________
-Version 0.10 (December 2026), drawers. Not yet tested by hand.
+Version 0.10 (December 2026), drawers with boxes. Drawer fronts
+tested by hand in Revit 2027, drawer boxes not yet.
 Version 0.9 was tested in Revit 2027, version 0.8 also in 2024."""
 __title__ = "Base\nCabinet"
 __author__ = "Sonu George"
@@ -205,7 +210,7 @@ class BaseCabinetWindow(forms.WPFWindow):
             box.GotKeyboardFocus += self.box_entered
 
     def fill_materials(self):
-        """Fill the two lists: "None" first, then the materials of the
+        """Fill the three lists: "None" first, then the materials of the
         project. Each starts with the material chosen last time, if this
         project has it."""
         for key, _parameter in cabinet.MATERIAL_FIELDS:
@@ -234,13 +239,14 @@ class BaseCabinetWindow(forms.WPFWindow):
 
     def grey_drawer_boxes(self):
         """Grey out what does not count now: Equal drawers with fewer than
-        2 drawers, and Top drawer height without drawers or with equal
-        ones."""
+        2 drawers, Top drawer height without drawers or with equal ones,
+        and the drawer box material without drawers."""
         drawers = self.read_drawer_count()
         stack = drawers > 1
         self.equal_drawers_cb.IsEnabled = stack
         equal = stack and bool(self.equal_drawers_cb.IsChecked)
         self.top_drawer_height_tb.IsEnabled = drawers != 0 and not equal
+        self.drawer_box_material_cb.IsEnabled = drawers != 0
 
     def redraw(self):
         """Draw the cabinet with what is typed now. If that can't work,
@@ -405,10 +411,13 @@ def ask(question, details):
 
 
 def material_text(materials):
-    """The two materials in words: cabinet Plywood, doors None."""
-    return "cabinet {0}, doors {1}".format(
+    """The three materials in words: cabinet Plywood, doors None,
+    drawer boxes Birch. A type from before there were drawer boxes has
+    no material for them: that reads None too."""
+    return "cabinet {0}, doors {1}, drawer boxes {2}".format(
         materials[cabinet.CABINET_MATERIAL] or cabinet.NO_MATERIAL,
-        materials[cabinet.DOOR_MATERIAL] or cabinet.NO_MATERIAL)
+        materials[cabinet.DOOR_MATERIAL] or cabinet.NO_MATERIAL,
+        materials.get(cabinet.DRAWER_BOX_MATERIAL) or cabinet.NO_MATERIAL)
 
 
 def ask_type_name(family, symbol, base_cabinet):
@@ -579,12 +588,14 @@ if family is not None:
 is_ours = family is not None and millworkrevit.is_our_cabinet(doc, family)
 is_ready = is_ours and millworkrevit.is_up_to_date(doc, family)
 if is_ours and not is_ready:
-    missing = "drawers"
+    missing = "drawer boxes"
     if not millworkrevit.has_parameters(doc, family, [cabinet.DOOR_COUNT]):
         missing = "doors, materials or drawers"
     elif not millworkrevit.has_parameters(doc, family,
-                                          millworkrevit.MATERIALS):
+                                          [cabinet.CABINET_MATERIAL]):
         missing = "materials or drawers"
+    elif not millworkrevit.has_parameters(doc, family, [cabinet.DRAWER_COUNT]):
+        missing = "drawers"
     ask("Update the family \"{}\" in this project?".format(cabinet.FAMILY_NAME),
         "An earlier version of this tool made it, without {0}.\nYes loads "
         "the new one. Cabinets that are already placed stay as they are and "

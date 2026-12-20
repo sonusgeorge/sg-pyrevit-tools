@@ -24,7 +24,7 @@ from sgtools import cabinet
 TEMPLATE_NAME = "Metric Casework.rft"
 
 # The plane in that template that runs through the middle of the cabinet.
-CENTRE_PLANE = "Center (Left/Right)"
+CENTRE_PLANE = cabinet.CENTRE
 
 # The sizes the template does not have, so they are added to it.
 NEW_PARAMETERS = [cabinet.PANEL, cabinet.BACK, cabinet.RAIL,
@@ -41,6 +41,13 @@ COUNTS = [cabinet.SHELF_COUNT, cabinet.DOOR_COUNT]
 # 1 or 0, like a count. In cabinet.py it is kept in the sizes.
 DRAWER_SIZES = [cabinet.TOP_DRAWER_HEIGHT]
 DRAWER_COUNTS = [cabinet.DRAWER_COUNT, cabinet.EQUAL_DRAWERS]
+
+# The drawer boxes' sizes and material. They are added after the drawers
+# (see add_drawer_boxes).
+BOX_SIZES = cabinet.BOX_SIZES
+BOX_MATERIALS = [cabinet.DRAWER_BOX_MATERIAL]
+BOX_PARAMETERS = (BOX_SIZES + BOX_MATERIALS
+                  + [name for name, _kind, _f in cabinet.BOX_FORMULAS])
 
 # The colour of a material that the tool adds to the project, light grey.
 # Without one, Revit makes it black.
@@ -61,7 +68,8 @@ NEEDED_PARAMETERS = (VERSION_02_PARAMETERS
                      + COUNTS + MATERIALS
                      + [name for name, _kind, _formula in cabinet.FORMULAS]
                      + DRAWER_SIZES + DRAWER_COUNTS
-                     + [name for name, _kind, _f in cabinet.DRAWER_FORMULAS])
+                     + [name for name, _kind, _f in cabinet.DRAWER_FORMULAS]
+                     + BOX_PARAMETERS)
 
 # What Revit calls the kinds of parameter in cabinet.FORMULAS.
 KINDS = {
@@ -208,8 +216,11 @@ class FamilyBuilder(object):
         # panels would break the sheets in older projects when they get
         # this family.
         self.add_materials()
-        # The drawers come after the materials, for the same reason.
+        # The drawers come after the materials, for the same reason, and
+        # their boxes after them.
         self.add_drawers()
+        self.add_drawer_boxes()
+        self.set_drawer_counts()
 
     def add_parameters(self):
         """Add the parameters the template does not have. False: a type
@@ -228,11 +239,11 @@ class FamilyBuilder(object):
 
     def set_sizes(self):
         """Give the family its sizes and its number of shelves and doors,
-        and its one type its name. The drawers' size and count come later,
-        in add_drawers()."""
+        and its one type its name. The drawers' and boxes' sizes and counts
+        come later, in add_drawers() and add_drawer_boxes()."""
         self.manager.RenameCurrentType(self.base_cabinet.type_name())
         for name, mm in lengths_of(self.base_cabinet).items():
-            if name in DRAWER_SIZES:
+            if name in DRAWER_SIZES or name in BOX_SIZES:
                 continue
             parameter = self.manager.get_Parameter(name)
             if parameter is None:
@@ -255,7 +266,7 @@ class FamilyBuilder(object):
         self.origin = placing_point(self.doc)
         self.references[cabinet.FLOOR] = find_floor(self.doc).GetPlaneReference()
         for name in (cabinet.LEFT, cabinet.RIGHT, cabinet.FRONT,
-                     cabinet.REAR, cabinet.TOP):
+                     cabinet.REAR, cabinet.TOP, cabinet.CENTRE):
             self.references[name] = find_plane(self.doc, name).GetReference()
 
     def add_planes(self):
@@ -355,8 +366,11 @@ class FamilyBuilder(object):
         """Add the material parameters, under Materials and Finishes in
         Edit Type, and let them decide the material of every solid. No
         material is chosen here: the family file is used in many
-        projects, and each has its own materials."""
+        projects, and each has its own materials. The drawer boxes' material
+        comes later, with the boxes."""
         for name in MATERIALS:
+            if name in BOX_MATERIALS:
+                continue
             self.manager.AddParameter(name, DB.GroupTypeId.Materials,
                                       DB.SpecTypeId.Reference.Material, False)
         for panel, solid in self.solids.items():
@@ -369,7 +383,8 @@ class FamilyBuilder(object):
         All of it is added with Drawer Count at 0. Then every new formula
         gives what is drawn already, so Revit accepts the labels (it refuses
         a formula parameter whose size differs from the dimension). The
-        real number of drawers is set at the end, and Revit moves things."""
+        real number of drawers is set at the end, by set_drawer_counts(),
+        and Revit moves things."""
         self.manager.AddParameter(cabinet.DRAWER_COUNT, DB.GroupTypeId.Geometry,
                                   DB.SpecTypeId.Int.Integer, False)
         self.manager.AddParameter(cabinet.TOP_DRAWER_HEIGHT,
@@ -402,11 +417,49 @@ class FamilyBuilder(object):
                            150 + 60 * number)
 
         # The fronts and the rail, each with the yes/no parameter that
-        # shows or hides it, and its material.
-        floor = DB.SketchPlane.Create(self.doc, self.references[cabinet.FLOOR])
+        # shows or hides it.
         parts = [(drawer, cabinet.show_drawer_name(number))
                  for number, drawer in enumerate(cabinet.DRAWERS, 1)]
         parts.append((cabinet.DRAWER_RAIL, cabinet.SHOW_DRAWER_RAIL))
+        self.add_shown_parts(parts)
+
+    def add_drawer_boxes(self):
+        """Add the drawer boxes: their parameters, planes and panels. Like
+        the drawers, all of it while Drawer Count is still 0."""
+        for name in BOX_SIZES:
+            parameter = self.manager.AddParameter(
+                name, DB.GroupTypeId.Geometry, DB.SpecTypeId.Length, False)
+            # Each size gets its value before a formula uses it: Revit
+            # refuses a formula it can't work out, such as one that divides
+            # by a Slide Length Step of 0.
+            self.manager.Set(parameter, feet(self.base_cabinet.sizes[name]))
+        for name in BOX_MATERIALS:
+            self.manager.AddParameter(name, DB.GroupTypeId.Materials,
+                                      DB.SpecTypeId.Reference.Material, False)
+        for name, kind, formula in cabinet.BOX_FORMULAS:
+            parameter = self.manager.AddParameter(
+                name, DB.GroupTypeId.Constraints, KINDS[kind], False)
+            self.manager.SetFormula(parameter, formula)
+        self.doc.Regenerate()
+
+        # The planes, with their dimensions further out than the drawers'.
+        first = len(cabinet.PLANES) + len(cabinet.DRAWER_PLANES)
+        for number, plane in enumerate(cabinet.BOX_PLANES, first):
+            name, direction, measured_from, _sign, parameter = plane
+            self.add_plane(name, direction, measured_from, parameter,
+                           150 + 60 * number)
+
+        # Each box shows with its drawer.
+        parts = []
+        for number, box in enumerate(cabinet.DRAWER_BOXES, 1):
+            parts += [(part, cabinet.show_drawer_name(number)) for part in box]
+        self.add_shown_parts(parts)
+
+    def add_shown_parts(self, parts):
+        """Draw these panels, each with the yes/no parameter that shows or
+        hides it and with its material, and lock them to their planes.
+        'parts' is a list of (panel, yes/no parameter)."""
+        floor = DB.SketchPlane.Create(self.doc, self.references[cabinet.FLOOR])
         drawn = []
         for (name, across, front_to_back, up), shown_by in parts:
             solid = self.draw_panel(floor, across, front_to_back, up)
@@ -419,8 +472,10 @@ class FamilyBuilder(object):
         for solid, across, front_to_back, up in drawn:
             self.lock_panel(solid, across, front_to_back, up)
 
-        # Now the real number of drawers, and whether they are equal.
-        # Check that Revit worked it out as cabinet.py does.
+    def set_drawer_counts(self):
+        """Now the real number of drawers, and whether they are equal.
+        Check that Revit worked out the drawers and their boxes as
+        cabinet.py does."""
         drawer_count = self.base_cabinet.drawer_count
         counts = counts_of(self.base_cabinet)
         for name in DRAWER_COUNTS:
@@ -431,13 +486,17 @@ class FamilyBuilder(object):
         if shown != cabinet.drawers_shown(self.base_cabinet.door_count,
                                           drawer_count):
             raise Exception("Revit did not take the number of drawers.")
-        top = self.manager.CurrentType.AsDouble(
-            self.manager.get_Parameter(cabinet.DRAWER_1_HEIGHT))
         wanted = cabinet.formula_sizes(
             self.base_cabinet.sizes, self.base_cabinet.shelf_count,
-            self.base_cabinet.door_count, drawer_count)[cabinet.DRAWER_1_HEIGHT]
-        if abs(top - feet(wanted)) > feet(0.01):
-            raise Exception("Revit did not take the height of the drawers.")
+            self.base_cabinet.door_count, drawer_count)
+        for name in (cabinet.DRAWER_1_HEIGHT, cabinet.DRAWER_BOX_DEPTH,
+                     cabinet.DRAWER_1_BOX_HEIGHT,
+                     cabinet.LOWER_DRAWER_BOX_HEIGHT):
+            size = self.manager.CurrentType.AsDouble(
+                self.manager.get_Parameter(name))
+            if abs(size - feet(wanted[name])) > feet(0.01):
+                raise Exception("Revit did not work out " + name +
+                                " as the tool does.")
 
     def link(self, solid, setting, name):
         """Let the family parameter 'name' decide a setting of this solid,
@@ -521,7 +580,7 @@ def make_family_file(app, template_path, base_cabinet, path):
         # error, so check that the solids are there before saving.
         solids = DB.FilteredElementCollector(family_doc).OfClass(DB.Extrusion)
         wanted = len(cabinet.PANELS + cabinet.SHELVES + cabinet.DOORS
-                     + cabinet.DRAWERS) + 1  # and the drawer rail
+                     + cabinet.DRAWERS + cabinet.ALL_BOX_PARTS) + 1  # and the drawer rail
         if solids.GetElementCount() != wanted:
             raise Exception("Revit refused to build the cabinet.")
         options = DB.SaveAsOptions()
@@ -592,8 +651,11 @@ def file_problem(app, path):
         return "An earlier version of this tool made it, without doors."
     if missing and all(name in MATERIALS for name in missing):
         return "An earlier version of this tool made it, without materials."
+    if missing and all(name in BOX_PARAMETERS for name in missing):
+        return "An earlier version of this tool made it, without drawer boxes."
     drawers = (DRAWER_SIZES + DRAWER_COUNTS
-               + [name for name, _kind, _f in cabinet.DRAWER_FORMULAS])
+               + [name for name, _kind, _f in cabinet.DRAWER_FORMULAS]
+               + BOX_PARAMETERS)
     if missing and all(name in MATERIALS + drawers for name in missing):
         if any(name in MATERIALS for name in missing):
             return ("An earlier version of this tool made it, without "
@@ -665,8 +727,8 @@ def family_types(doc, family):
 def types_without(doc, family_name, name):
     """The ids of this family's types that don't have the parameter
     'name', because an earlier version of the tool made the family: 0.2
-    had no Shelf Count, 0.5 no Door Count, 0.8 no materials and 0.9 no
-    Drawer Count. Ids,
+    had no Shelf Count, 0.5 no Door Count, 0.8 no materials, 0.9 no
+    Drawer Count and 0.10 no Drawer Box Material. Ids,
     because Revit replaces the family when a new one is loaded, but its
     types keep their ids."""
     family = find_family(doc, family_name)
@@ -730,6 +792,8 @@ def has_sizes(symbol, base_cabinet):
         if (name == cabinet.TOP_DRAWER_HEIGHT
                 and (base_cabinet.drawer_count == 0 or equal)):
             continue  # without drawers, or with equal ones, it is not used
+        if name in BOX_SIZES and base_cabinet.drawer_count == 0:
+            continue  # without drawers there are no boxes
         if abs(symbol.LookupParameter(name).AsDouble() - feet(mm)) > feet(0.01):
             return False
     for name, count in counts_of(base_cabinet).items():
@@ -797,11 +861,15 @@ def read_materials(symbol):
 
 def has_materials(symbol, base_cabinet):
     """True if the type has this cabinet's materials. The material of the
-    doors and drawer fronts does not count for a cabinet without them."""
+    doors and drawer fronts does not count for a cabinet without them, and
+    the drawer boxes' material not for one without drawers."""
     names = read_materials(symbol)
     for parameter_name, wanted in base_cabinet.materials.items():
         if (parameter_name == cabinet.DOOR_MATERIAL
                 and base_cabinet.door_count == 0
+                and base_cabinet.drawer_count == 0):
+            continue
+        if (parameter_name == cabinet.DRAWER_BOX_MATERIAL
                 and base_cabinet.drawer_count == 0):
             continue
         if cabinet.find_name(wanted, [names[parameter_name]]) is None:
@@ -930,7 +998,8 @@ def read_type(symbol):
     no doors or shelves. The counts it does not have are read as 0, and a
     missing Top Drawer Height as its start size (it changes nothing
     without drawers). Equal Drawers goes in the sizes, as 1 or 0, as in
-    cabinet.py."""
+    cabinet.py. The boxes' sizes are only read from a family that has
+    boxes: without them, cabinet.py leaves the boxes out."""
     sizes = {}
     for name in ([cabinet.WIDTH, cabinet.HEIGHT, cabinet.DEPTH]
                  + NEW_PARAMETERS + DRAWER_SIZES):
@@ -940,6 +1009,10 @@ def read_type(symbol):
         sizes[cabinet.TOP_DRAWER_HEIGHT] = float(cabinet.TOP_DRAWER_FIELD[2])
     equal = symbol.LookupParameter(cabinet.EQUAL_DRAWERS)
     sizes[cabinet.EQUAL_DRAWERS] = equal.AsInteger() if equal else 0
+    box_sizes = [symbol.LookupParameter(name) for name in BOX_SIZES]
+    if all(box_sizes):
+        for name, parameter in zip(BOX_SIZES, box_sizes):
+            sizes[name] = parameter.AsDouble() * MM_PER_FOOT
     counts = []
     for name in COUNTS + [cabinet.DRAWER_COUNT]:
         parameter = symbol.LookupParameter(name)
