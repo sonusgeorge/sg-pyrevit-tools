@@ -72,6 +72,13 @@ START_DRAWERS = '1'
 TOP_DRAWER_HEIGHT = "Top Drawer Height"
 TOP_DRAWER_FIELD = ("top_drawer_height", TOP_DRAWER_HEIGHT, '150', '6')
 
+# Whether all the drawers of a stack are equally high. It is a yes/no, not
+# a size, but it is kept in 'sizes' (as 1 or 0) beside the top drawer's
+# height, because both are only used where the drawer heights are worked
+# out. Without it in 'sizes' it counts as 0. (Name of its tick box.)
+EQUAL_DRAWERS = "Equal Drawers"
+EQUAL_FIELD = "equal_drawers"
+
 # The sizes the window asks for: (name of its box in the window, family
 # parameter, what the box starts with in a metric project, and in an
 # imperial one). A start text is read in the same way as a typed one.
@@ -334,12 +341,14 @@ DOORS = [
 # A cabinet has two layouts. Over doors: one drawer at the top, the doors
 # below it, and a rail between them. A stack: no doors, only drawers.
 # Drawer 1 is the top one. Its height is Top Drawer Height, and the drawers
-# below it share the rest of the front equally. One drawer without doors
-# fills the whole front.
+# below it share the rest of the front equally. With Equal Drawers ticked,
+# all the drawers of a stack share the front equally, and Top Drawer Height
+# is not used. One drawer without doors fills the whole front.
 
 DRAWERS_SHOWN = "Drawers Shown"
 FRONT_HEIGHT = "Front Height"
 DRAWER_1_HEIGHT = "Drawer 1 Height"
+EQUAL_DRAWER_HEIGHT = "Equal Drawer Height"
 LOWER_DRAWER_HEIGHT = "Lower Drawer Height"
 DOORS_TOP_GAP = "Doors Top Gap"
 DRAWER_RAIL_DROP = "Drawer Rail Drop"
@@ -354,6 +363,8 @@ def show_drawer_name(number):
 
 # The test, in a formula, for "a drawer over doors".
 OVER_DOORS = "and({0} > 0, {1} > 0)".format(DRAWERS_SHOWN, DOORS_SHOWN)
+# The test, in a formula, for "a stack of equal drawers".
+EQUAL_STACK = "and({0}, {1} > 1)".format(EQUAL_DRAWERS, DRAWERS_SHOWN)
 
 # (parameter, what it holds, formula), like FORMULAS.
 DRAWER_FORMULAS = [
@@ -366,13 +377,20 @@ DRAWER_FORMULAS = [
     # fronts share, with a gap between each two.
     (FRONT_HEIGHT, "length",
      "{0} - {1} - {2}".format(HEIGHT, TOE_HEIGHT, DOOR_GAP)),
+    # Each front of a stack of equal drawers. With 0 or 1 drawers there is
+    # nothing to share (and no dividing by 0): the top drawer's height.
+    (EQUAL_DRAWER_HEIGHT, "length",
+     "if({0} > 1, ({1} - ({0} - 1) * {2}) / {0}, {3})".format(
+         DRAWERS_SHOWN, FRONT_HEIGHT, DOOR_GAP, TOP_DRAWER_HEIGHT)),
     (DRAWER_1_HEIGHT, "length",
-     "if(and({0} = 1, {1} = 0), {2}, {3})".format(
-         DRAWERS_SHOWN, DOORS_SHOWN, FRONT_HEIGHT, TOP_DRAWER_HEIGHT)),
+     "if(and({0} = 1, {1} = 0), {2}, if({3}, {4}, {5}))".format(
+         DRAWERS_SHOWN, DOORS_SHOWN, FRONT_HEIGHT, EQUAL_STACK,
+         EQUAL_DRAWER_HEIGHT, TOP_DRAWER_HEIGHT)),
     # A hidden drawer is as high as the top one.
     (LOWER_DRAWER_HEIGHT, "length",
-     "if({0} > 1, ({1} - {2} - ({0} - 1) * {3}) / ({0} - 1), {2})".format(
-         DRAWERS_SHOWN, FRONT_HEIGHT, TOP_DRAWER_HEIGHT, DOOR_GAP)),
+     "if({0} > 1, if({4}, {5}, ({1} - {2} - ({0} - 1) * {3}) / ({0} - 1)), {2})"
+     .format(DRAWERS_SHOWN, FRONT_HEIGHT, TOP_DRAWER_HEIGHT, DOOR_GAP,
+             EQUAL_DRAWERS, EQUAL_DRAWER_HEIGHT)),
     # How far the top of the doors is below the top of the cabinet. Without
     # a drawer this is Door Edge Gap, as before.
     (DOORS_TOP_GAP, "length",
@@ -474,6 +492,13 @@ def is_over_doors(door_count, drawer_count):
             and shown(door_count, MAX_DOORS) > 0)
 
 
+def is_equal_stack(sizes, door_count, drawer_count):
+    """True for a stack of 2 or more drawers that are all equally high: the
+    formula EQUAL_STACK, worked out here."""
+    return (bool(sizes.get(EQUAL_DRAWERS, 0))
+            and drawers_shown(door_count, drawer_count) > 1)
+
+
 def shelves_shown(shelf_count, door_count, drawer_count):
     """The formula of Shelves Shown, worked out here. A stack of drawers
     has no shelves."""
@@ -500,11 +525,20 @@ def formula_sizes(sizes, shelf_count, door_count, drawer_count):
 
     front = sizes[HEIGHT] - sizes[TOE_HEIGHT] - gap
     sizes[FRONT_HEIGHT] = front
+    equal = is_equal_stack(sizes, door_count, drawer_count)
+    if drawers > 1:
+        sizes[EQUAL_DRAWER_HEIGHT] = (front - (drawers - 1) * gap) / float(drawers)
+    else:
+        sizes[EQUAL_DRAWER_HEIGHT] = top_drawer
     if drawers == 1 and doors == 0:
         sizes[DRAWER_1_HEIGHT] = front
+    elif equal:
+        sizes[DRAWER_1_HEIGHT] = sizes[EQUAL_DRAWER_HEIGHT]
     else:
         sizes[DRAWER_1_HEIGHT] = top_drawer
-    if drawers > 1:
+    if drawers > 1 and equal:
+        sizes[LOWER_DRAWER_HEIGHT] = sizes[EQUAL_DRAWER_HEIGHT]
+    elif drawers > 1:
         sizes[LOWER_DRAWER_HEIGHT] = ((front - top_drawer - (drawers - 1) * gap)
                                       / float(drawers - 1))
     else:
@@ -686,10 +720,12 @@ def dimensions(base_cabinet):
                       cut_text(sizes[parameter], base_cabinet.imperial)))
 
     # The top drawer's height, on the drawer itself. A single drawer without
-    # doors fills the front, and does not have that height.
+    # doors fills the front, and equal drawers share it, so neither has
+    # that height.
     door_count, drawer_count = base_cabinet.door_count, base_cabinet.drawer_count
     drawers = drawers_shown(door_count, drawer_count)
-    if drawers > 1 or is_over_doors(door_count, drawer_count):
+    equal = is_equal_stack(sizes, door_count, drawer_count)
+    if (drawers > 1 and not equal) or is_over_doors(door_count, drawer_count):
         top_drawer = panel_boxes(sizes, base_cabinet.shelf_count, door_count,
                                  drawer_count)[DRAWERS[0][0]]
         found.append((TOP_DRAWER_FIELD[0], "right",
@@ -1176,9 +1212,10 @@ class BaseCabinet(object):
     def type_name(self):
         """The name of its type in Revit: "W600 H870 D560 S1 DR1 DW1", or
         W24" H34 1/2" D24" S1 DR1 DW1 in an imperial project. S is the number
-        of shelves, DR the number of doors and DW of drawers. Without doors
-        there is no DR, and without drawers no DW, so a cabinet from before
-        there were doors or drawers keeps its name."""
+        of shelves, DR the number of doors and DW of drawers, with an E for
+        equal drawers (DW3E). Without doors there is no DR, and without
+        drawers no DW, so a cabinet from before there were doors or drawers
+        keeps its name."""
         texts = []
         for parameter in (WIDTH, HEIGHT, DEPTH):
             mm = self.sizes[parameter]
@@ -1192,6 +1229,8 @@ class BaseCabinet(object):
             name += " DR{0}".format(self.door_count)
         if self.drawer_count:
             name += " DW{0}".format(self.drawer_count)
+            if is_equal_stack(self.sizes, self.door_count, self.drawer_count):
+                name += "E"
         return name
 
 
@@ -1200,8 +1239,8 @@ def check(texts, imperial):
 
     'texts' is {box name: text} for every box in FIELDS and in
     MATERIAL_FIELDS, for the box of TOP_DRAWER_FIELD, and for the boxes
-    "shelf_count", "door_count" and "drawer_count". A material that is not
-    in 'texts' counts as none.
+    "shelf_count", "door_count" and "drawer_count". EQUAL_FIELD is "1" when
+    its box is ticked. A material that is not in 'texts' counts as none.
     Returns (cabinet, None) when everything is fine, or
     (None, (box name, message)) for the first box that is not."""
     sizes = dict(FIXED)
@@ -1290,9 +1329,9 @@ def check(texts, imperial):
 
 
 def check_drawers(texts, sizes, door_count, imperial):
-    """The part of check() for the drawers. Puts the top drawer's height in
-    'sizes'. Returns (drawer count, None) when everything is fine, or
-    (None, (box name, message))."""
+    """The part of check() for the drawers. Puts the top drawer's height and
+    Equal Drawers in 'sizes'. Returns (drawer count, None) when everything
+    is fine, or (None, (box name, message))."""
     drawer_count = read_count(texts.get("drawer_count", ""), MAX_DRAWERS)
     if drawer_count is None:
         return None, ("drawer_count", "{0} must be a whole number from 0 to {1}."
@@ -1302,24 +1341,31 @@ def check_drawers(texts, sizes, door_count, imperial):
                                       "to 0 for a stack of drawers."
                                       .format(DRAWER_COUNT, DOOR_COUNT))
 
+    # Equal drawers only mean something in a stack of 2 or more.
+    equal = texts.get(EQUAL_FIELD, "") == "1" and drawer_count > 1
+    sizes[EQUAL_DRAWERS] = 1 if equal else 0
+
     key, parameter, metric_start, imperial_start = TOP_DRAWER_FIELD
     mm = read_size(texts.get(key, ""), imperial)
-    if not drawer_count:
-        # Without drawers the height is not used, but the family still gets
-        # it. Keep what was typed if it can be read, or else the start.
+    if not drawer_count or equal:
+        # Without drawers, or with equal ones, the height is not used, but
+        # the family still gets it. Keep what was typed if it can be read,
+        # or else the start.
         if mm is None or not MIN_FRONT_MM <= mm <= MAX_MM:
             mm = read_size(imperial_start if imperial else metric_start,
                            imperial)
-        sizes[parameter] = mm
-        return drawer_count, None
-    if mm is None:
-        example = '6, 5 1/2 or 150 mm' if imperial else '150, 140.5 or 6"'
-        return None, (key, "{0} must be a size such as {1}."
-                           .format(parameter, example))
-    if mm < MIN_FRONT_MM:
-        return None, (key, "{0} must be at least {1}."
-                           .format(parameter, least_text(MIN_FRONT_MM, imperial)))
+    else:
+        if mm is None:
+            example = '6, 5 1/2 or 150 mm' if imperial else '150, 140.5 or 6"'
+            return None, (key, "{0} must be a size such as {1}."
+                               .format(parameter, example))
+        if mm < MIN_FRONT_MM:
+            return None, (key, "{0} must be at least {1}."
+                               .format(parameter,
+                                       least_text(MIN_FRONT_MM, imperial)))
     sizes[parameter] = mm
+    if not drawer_count:
+        return drawer_count, None
 
     # Below the top drawer: one door front over doors, or the other drawers
     # in a stack. Each must be at least MIN_FRONT_MM, with a gap above it.
@@ -1333,7 +1379,7 @@ def check_drawers(texts, sizes, door_count, imperial):
                       "There is no room for so many fronts at this height. "
                       "Each door and drawer front must be at least {0}."
                       .format(least_text(MIN_FRONT_MM, imperial)))
-    if mm > room + SAME_MM:
+    if not equal and mm > room + SAME_MM:
         return None, (key, "{0} can be at most {1}, so that each front below "
                            "it is at least {2}."
                            .format(parameter, most_text(room, imperial),

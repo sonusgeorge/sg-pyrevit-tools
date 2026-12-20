@@ -27,15 +27,18 @@ Good to know:
   wheel and drag to move it. Double-click goes back to the start.
 - The size you are typing is teal in the picture.
 - A pale picture means that something typed is not complete or
-  can't work. Create says what.
+  can't work. When you stop typing for a second, a red message says
+  why.
 - The cabinet is placed by the middle of its back edge.
 - The shelves are evenly spaced.
 - The doors stand in front of the box. Depth is the size without
   them.
 - Drawers: with doors, one drawer goes at the top, over the doors,
   with a rail between them. Without doors, the drawers fill the
-  front: the top one is Top drawer height, the others share the
-  rest. Only the drawer fronts are drawn so far.
+  front: the top one is Top drawer height and the others share the
+  rest, or with Equal drawers all are equally high. 2 or more
+  drawers set the doors and shelves to 0. Only the drawer fronts
+  are drawn so far.
 - You can type a material that is not in the list. The window then
   says "new", and Create adds it to the project in plain grey.
 - Same size, other material: the tool asks whether to change that
@@ -59,7 +62,10 @@ import clr
 # import from a .NET library after AddReference has loaded it.
 clr.AddReference("PresentationCore")
 clr.AddReference("PresentationFramework")
+clr.AddReference("WindowsBase")  # holds DispatcherTimer
+from System import TimeSpan
 from System.Windows import Visibility
+from System.Windows.Threading import DispatcherTimer
 from System.Windows.Controls import TextBox, TextChangedEventHandler
 from System.Windows.Controls.Primitives import TextBoxBase
 
@@ -86,6 +92,9 @@ TEMPLATE_SETTING = "casework_template"
 # The sizes that always show in the picture. The others only show while
 # you are in their box.
 ALWAYS_SHOWN = ("width", "height", "depth")
+
+# How long typing must pause before the red message says what is wrong.
+PAUSE_SECONDS = 1.0
 
 
 # Every open Revit keeps its own copy of pyRevit's settings file, and
@@ -175,8 +184,19 @@ class BaseCabinetWindow(forms.WPFWindow):
             self.boxes[key] = getattr(self, key + "_tb")
             self.boxes[key].Text = start
             getattr(self, key + "_hint").Text = "0 to {0}".format(most)
+        # The drawer count before the last change: going from 0 or 1 to
+        # more drawers sets the doors and shelves to 0 (see count_changed).
+        self.last_drawer_count = self.read_drawer_count()
+        self.grey_drawer_boxes()
         self.fill_materials()
         self.show_folder()
+
+        # The timer for the red message. Each change starts it again, so
+        # it only runs out after a pause in the typing (see redraw).
+        self.pause_timer = DispatcherTimer()
+        self.pause_timer.Interval = TimeSpan.FromSeconds(PAUSE_SECONDS)
+        self.pause_timer.Tick += self.pause_over
+        self.Closed += self.window_closed
 
         # Every box is filled now, so the cabinet can be drawn.
         self.preview = Preview(self.preview_canvas, ALWAYS_SHOWN)
@@ -201,17 +221,38 @@ class BaseCabinetWindow(forms.WPFWindow):
             self.boxes[key] = box
 
     def typed(self):
-        """The text in every box: {box name: text}."""
-        return dict((key, box.Text) for key, box in self.boxes.items())
+        """The text in every box: {box name: text}. The Equal drawers tick
+        box has no text, so it is "1" when ticked and "0" when not."""
+        texts = dict((key, box.Text) for key, box in self.boxes.items())
+        texts[cabinet.EQUAL_FIELD] = "1" if self.equal_drawers_cb.IsChecked else "0"
+        return texts
+
+    def read_drawer_count(self):
+        """The number of drawers typed, or 0 while it can't be read."""
+        count = cabinet.read_count(self.drawer_count_tb.Text, cabinet.MAX_DRAWERS)
+        return count or 0
+
+    def grey_drawer_boxes(self):
+        """Grey out what does not count now: Equal drawers with fewer than
+        2 drawers, and Top drawer height without drawers or with equal
+        ones."""
+        drawers = self.read_drawer_count()
+        stack = drawers > 1
+        self.equal_drawers_cb.IsEnabled = stack
+        equal = stack and bool(self.equal_drawers_cb.IsChecked)
+        self.top_drawer_height_tb.IsEnabled = drawers != 0 and not equal
 
     def redraw(self):
         """Draw the cabinet with what is typed now. If that can't work,
-        or is only half typed, the last picture stays, but pale."""
+        or is only half typed, the last picture stays, but pale, and the
+        timer starts again: after a pause, pause_over() says why."""
         if self.preview is None:
             return  # the boxes are still being filled for the first time
+        self.pause_timer.Stop()
         result, problem = cabinet.check(self.typed(), self.imperial)
         if problem is not None:
             self.preview.fade()
+            self.pause_timer.Start()
             return
         self.preview.show(
             cabinet.panel_boxes(result.sizes, result.shelf_count,
@@ -259,17 +300,48 @@ class BaseCabinetWindow(forms.WPFWindow):
             beside.Text = "?"
         else:
             beside.Text = "= " + cabinet.size_text(mm, self.imperial)
-        # Hide the problem notice until Create is pressed again.
+        # Hide the problem notice while typing. redraw() brings it back
+        # after a pause, if it still applies.
         self.notice.Visibility = Visibility.Collapsed
         self.redraw()
 
     def count_changed(self, sender, args):
-        """Runs when the number of shelves, doors or drawers changes. The
-        top drawer's height is greyed out when there are no drawers."""
-        if sender.Name == "drawer_count_tb":
-            count = cabinet.read_count(sender.Text, cabinet.MAX_DRAWERS)
-            self.top_drawer_height_tb.IsEnabled = count != 0
+        """Runs when the number of shelves, doors or drawers changes.
+
+        Going from 0 or 1 drawer to 2 or more makes a stack, which has no
+        doors or shelves: those go to 0, Equal drawers is ticked, and a
+        teal note says so. Going back does not bring the doors back."""
         self.notice.Visibility = Visibility.Collapsed
+        self.auto_note.Visibility = Visibility.Collapsed
+        if self.preview is None:
+            return  # the boxes are still being filled for the first time
+        if sender.Name == "drawer_count_tb":
+            drawers = self.read_drawer_count()
+            if drawers > 1 and self.last_drawer_count <= 1:
+                self.last_drawer_count = drawers
+                # Each of these runs count_changed again, for that box.
+                changed = []
+                for box, name in [(self.door_count_tb, "the doors"),
+                                  (self.shelf_count_tb, "the shelves")]:
+                    if box.Text.strip() != "0":
+                        box.Text = "0"
+                        changed.append(name)
+                self.equal_drawers_cb.IsChecked = True
+                if changed:
+                    self.auto_note.Text = (
+                        "A stack of drawers has no doors or shelves, so "
+                        "{0} were set to 0.".format(" and ".join(changed)))
+                    self.auto_note.Visibility = Visibility.Visible
+            self.last_drawer_count = drawers
+        self.grey_drawer_boxes()
+        self.redraw()
+
+    def equal_changed(self, sender, args):
+        """Runs when Equal drawers is ticked or unticked."""
+        if self.preview is None:
+            return  # the boxes are still being filled for the first time
+        self.notice.Visibility = Visibility.Collapsed
+        self.grey_drawer_boxes()
         self.redraw()
 
     def material_changed(self, sender, args):
@@ -283,14 +355,32 @@ class BaseCabinetWindow(forms.WPFWindow):
         self.notice.Visibility = Visibility.Collapsed
         self.redraw()
 
+    def show_problem(self, problem):
+        """Say in red what is wrong. 'problem' is (box name, message)."""
+        _key, message = problem
+        self.notice_tb.Text = message
+        self.notice.Visibility = Visibility.Visible
+
+    def pause_over(self, sender, args):
+        """Runs when the typing has paused for PAUSE_SECONDS. If what is
+        typed still can't work, say why. The cursor stays where it is."""
+        self.pause_timer.Stop()
+        _result, problem = cabinet.check(self.typed(), self.imperial)
+        if problem is not None:
+            self.show_problem(problem)
+
+    def window_closed(self, sender, args):
+        # A timer still running would call pause_over on a closed window.
+        self.pause_timer.Stop()
+
     def create_clicked(self, sender, args):
         result, problem = cabinet.check(self.typed(), self.imperial)
         if problem is not None:
             # Say what is wrong in red, and put the cursor in that box.
             # The window stays open.
-            key, message = problem
-            self.notice_tb.Text = message
-            self.notice.Visibility = Visibility.Visible
+            self.pause_timer.Stop()
+            self.show_problem(problem)
+            key = problem[0]
             self.boxes[key].Focus()
             if isinstance(self.boxes[key], TextBox):  # not a list
                 self.boxes[key].SelectAll()

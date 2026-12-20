@@ -207,6 +207,7 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
                     <TextBlock Grid.Row="0" Text="Width" Style="{StaticResource FieldName}"/>
@@ -265,7 +266,20 @@
                     <TextBox Grid.Row="9" Grid.Column="1" x:Name="top_drawer_height_tb"
                              Style="{StaticResource SG.TextBox}" Margin="0,4" TextAlignment="Right" TextChanged="field_changed"/>
                     <TextBlock Grid.Row="9" Grid.Column="2" x:Name="top_drawer_height_size" Style="{StaticResource Understood}"/>
+
+                    <!-- Only means something for 2 or more drawers without
+                         doors: script.py greys it out otherwise. -->
+                    <TextBlock Grid.Row="10" Text="Equal drawers" Style="{StaticResource FieldName}"
+                               ToolTip="All the drawers of a stack equally high. Top drawer height is then not used."/>
+                    <CheckBox Grid.Row="10" Grid.Column="1" x:Name="equal_drawers_cb"
+                              VerticalAlignment="Center" Margin="0,8"
+                              Checked="equal_changed" Unchecked="equal_changed"/>
                 </Grid>
+
+                <!-- Says so when the window changed a box by itself. Hidden
+                     until then. -->
+                <TextBlock x:Name="auto_note" Margin="0,6,0,0" TextWrapping="Wrap" FontSize="12"
+                           Foreground="{StaticResource SG.Accent}" Visibility="Collapsed"/>
 
                 <!-- A short note on the setback, in grey -->
                 <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" FontSize="12"

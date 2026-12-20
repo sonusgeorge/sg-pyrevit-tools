@@ -26,10 +26,11 @@ The start of a set of tools for custom millwork families. It has three buttons:
    | Door count | 1 | 1 |
    | Drawer count | 1 | 1 |
    | Top drawer height | 150 mm | 6" |
+   | Equal drawers | not ticked | not ticked |
 
    A plain number is in the project's unit: mm in a metric project, inches in an imperial one. The line at the top of the window says which. `600 mm`, `24"`, `2'` and `3/4` mean the same in every project. The size it understood is shown beside each box.
 
-   A 3D picture on the right shows the cabinet and is drawn again while you type. The doors are see-through, so the shelves show behind them. The picture always fits its space, so a bigger cabinet is not drawn bigger: only its proportions change. While something typed is wrong or not complete, the last picture stays, but pale.
+   A 3D picture on the right shows the cabinet and is drawn again while you type. The doors are see-through, so the shelves show behind them. The picture always fits its space, so a bigger cabinet is not drawn bigger: only its proportions change. While something typed is wrong or not complete, the last picture stays, but pale. When you stop typing for a second, a red message below the boxes says why.
 
    | Mouse | What it does in the picture |
    | --- | --- |
@@ -43,7 +44,7 @@ The start of a set of tools for custom millwork families. It has three buttons:
    Below the picture are two lists, **Cabinet material** and **Door material**. See "Materials" below.
 2. When you click **Create**, the sizes are checked. If one is wrong, or the panels, shelves or doors would not fit, a red message says which and why, and the window stays open. No size can be larger than 3000 mm (118"), which catches 600 typed in an imperial project.
 3. If the project has no **Base Cabinet** family yet, it is loaded from the saved family file. If there is no such file yet, it is made from Revit's **Metric Casework** template first. See "The saved family file" below.
-4. Your size becomes a type of that family, such as `W600 H870 D560 S1 DR1 DW1`. S is the number of shelves, DR the number of doors and DW the number of drawers. Without doors there is no DR, and without drawers no DW. In an imperial project it is `W24" H34 1/2" D24" S1 DR1 DW1`. If the project has a type with exactly these sizes and materials already, that one is used.
+4. Your size becomes a type of that family, such as `W600 H870 D560 S1 DR1 DW1`. S is the number of shelves, DR the number of doors and DW the number of drawers, with an E for equal drawers (`DW3E`). Without doors there is no DR, and without drawers no DW. In an imperial project it is `W24" H34 1/2" D24" S1 DR1 DW1`. If the project has a type with exactly these sizes and materials already, that one is used.
 5. You click in the plan to place cabinets, as many as you like, and press Esc to finish.
 
 It asks before it replaces the saved family file, replaces a "Base Cabinet" family that it did not make, or changes a type that has other sizes or materials.
@@ -144,14 +145,15 @@ Seen from the side, without the doors:
 Round 14a draws the drawer **fronts** only. The drawer boxes behind them come in round 14b.
 
 - **With doors**, there can be one drawer, at the top, over the doors. Its front is Top Drawer Height tall (150 mm or 6" to start). The doors get shorter by that and one Door Gap. Behind the gap between them is a flat **drawer rail**, as wide as the top rails and as thick as the panels, in the cabinet material. The shelves share the space under that rail.
-- **Without doors**, the drawers fill the front, 1 to 4 of them. The top one is Top Drawer Height tall, and the others share the rest equally. A single drawer fills the whole front. There are no shelves behind a stack of drawers.
+- **Without doors**, the drawers fill the front, 1 to 4 of them. The top one is Top Drawer Height tall, and the others share the rest equally. With **Equal drawers** ticked, all of them are equally high and Top Drawer Height is not used. A single drawer fills the whole front. There are no shelves behind a stack of drawers.
+- When you change the drawer count from 0 or 1 to 2 or more, the window sets the doors and shelves to 0 and ticks Equal drawers, and a teal note says so. Going back to 1 drawer does not bring the doors back.
 - The fronts have the same gaps as the doors: Door Gap between two fronts, and half of it at the outer edges.
 - No front can be lower than 50 mm (2"). The window says how high the top drawer can be.
-- In Edit Type, Drawer Count and Top Drawer Height are with the other sizes. Revit does not run the window's checks there: with doors, a Drawer Count above 1 shows one drawer, and more than 4 shows 4.
+- In Edit Type, Drawer Count, Top Drawer Height and Equal Drawers are with the other sizes. Revit does not run the window's checks there: with doors, a Drawer Count above 1 shows one drawer, and more than 4 shows 4.
 
 ## Changing a size later
 
-Select a cabinet and click **Edit Type**. Width, Height, Depth, Panel Thickness, Back Thickness, Rail Width, Toe Kick Height, Toe Kick Setback, Shelf Count, Shelf Setback, Shelf Side Gap, Door Count, Door Gap, Drawer Count, Top Drawer Height, Cabinet Material and Door Material are all type parameters, so a change applies to every cabinet of that type. To change only one cabinet, duplicate the type first.
+Select a cabinet and click **Edit Type**. Width, Height, Depth, Panel Thickness, Back Thickness, Rail Width, Toe Kick Height, Toe Kick Setback, Shelf Count, Shelf Setback, Shelf Side Gap, Door Count, Door Gap, Drawer Count, Top Drawer Height, Equal Drawers, Cabinet Material and Door Material are all type parameters, so a change applies to every cabinet of that type. To change only one cabinet, duplicate the type first.
 
 All five shelves, both doors, four drawer fronts and the drawer rail are always in the family. Shelf Count, Door Count and Drawer Count decide how many show, and formulas work out where they go. Those worked-out values are greyed out under Constraints.
 

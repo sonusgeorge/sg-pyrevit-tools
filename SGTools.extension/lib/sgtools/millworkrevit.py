@@ -35,10 +35,12 @@ NEW_PARAMETERS = [cabinet.PANEL, cabinet.BACK, cabinet.RAIL,
 # The parameters that hold a count, a whole number instead of a size.
 COUNTS = [cabinet.SHELF_COUNT, cabinet.DOOR_COUNT]
 
-# The drawers' own size and count. They are added last, with the drawers
-# (see add_drawers), so they are kept apart from the ones above.
+# The drawers' own size, count and yes/no. They are added last, with the
+# drawers (see add_drawers), so they are kept apart from the ones above.
+# Equal Drawers is with the counts: Revit keeps a yes/no as a whole number,
+# 1 or 0, like a count. In cabinet.py it is kept in the sizes.
 DRAWER_SIZES = [cabinet.TOP_DRAWER_HEIGHT]
-DRAWER_COUNTS = [cabinet.DRAWER_COUNT]
+DRAWER_COUNTS = [cabinet.DRAWER_COUNT, cabinet.EQUAL_DRAWERS]
 
 # The colour of a material that the tool adds to the project, light grey.
 # Without one, Revit makes it black.
@@ -72,11 +74,21 @@ MM_PER_FOOT = 304.8
 
 
 def counts_of(base_cabinet):
-    """How many shelves, doors and drawers a cabinet has: {family
-    parameter: count}, like its sizes."""
+    """How many shelves, doors and drawers a cabinet has, and whether the
+    drawers are equal (1 or 0): {family parameter: whole number}, like its
+    sizes."""
     return {cabinet.SHELF_COUNT: base_cabinet.shelf_count,
             cabinet.DOOR_COUNT: base_cabinet.door_count,
-            cabinet.DRAWER_COUNT: base_cabinet.drawer_count}
+            cabinet.DRAWER_COUNT: base_cabinet.drawer_count,
+            cabinet.EQUAL_DRAWERS: int(base_cabinet.sizes.get(
+                cabinet.EQUAL_DRAWERS, 0))}
+
+
+def lengths_of(base_cabinet):
+    """The cabinet's sizes without Equal Drawers, which cabinet.py keeps
+    with them but which is not a length: {family parameter: mm}."""
+    return dict((name, mm) for name, mm in base_cabinet.sizes.items()
+                if name != cabinet.EQUAL_DRAWERS)
 
 
 def feet(mm):
@@ -219,7 +231,7 @@ class FamilyBuilder(object):
         and its one type its name. The drawers' size and count come later,
         in add_drawers()."""
         self.manager.RenameCurrentType(self.base_cabinet.type_name())
-        for name, mm in self.base_cabinet.sizes.items():
+        for name, mm in lengths_of(self.base_cabinet).items():
             if name in DRAWER_SIZES:
                 continue
             parameter = self.manager.get_Parameter(name)
@@ -363,7 +375,10 @@ class FamilyBuilder(object):
         self.manager.AddParameter(cabinet.TOP_DRAWER_HEIGHT,
                                   DB.GroupTypeId.Geometry,
                                   DB.SpecTypeId.Length, False)
+        self.manager.AddParameter(cabinet.EQUAL_DRAWERS, DB.GroupTypeId.Geometry,
+                                  DB.SpecTypeId.Boolean.YesNo, False)
         self.manager.Set(self.manager.get_Parameter(cabinet.DRAWER_COUNT), 0)
+        self.manager.Set(self.manager.get_Parameter(cabinet.EQUAL_DRAWERS), 0)
         self.manager.Set(self.manager.get_Parameter(cabinet.TOP_DRAWER_HEIGHT),
                          feet(self.base_cabinet.sizes[cabinet.TOP_DRAWER_HEIGHT]))
         for name, kind, formula in cabinet.DRAWER_FORMULAS:
@@ -404,17 +419,25 @@ class FamilyBuilder(object):
         for solid, across, front_to_back, up in drawn:
             self.lock_panel(solid, across, front_to_back, up)
 
-        # Now the real number of drawers. Check that Revit worked it out
-        # as cabinet.py does.
+        # Now the real number of drawers, and whether they are equal.
+        # Check that Revit worked it out as cabinet.py does.
         drawer_count = self.base_cabinet.drawer_count
-        self.manager.Set(self.manager.get_Parameter(cabinet.DRAWER_COUNT),
-                         drawer_count)
+        counts = counts_of(self.base_cabinet)
+        for name in DRAWER_COUNTS:
+            self.manager.Set(self.manager.get_Parameter(name), counts[name])
         self.doc.Regenerate()
         shown = self.manager.CurrentType.AsInteger(
             self.manager.get_Parameter(cabinet.DRAWERS_SHOWN))
         if shown != cabinet.drawers_shown(self.base_cabinet.door_count,
                                           drawer_count):
             raise Exception("Revit did not take the number of drawers.")
+        top = self.manager.CurrentType.AsDouble(
+            self.manager.get_Parameter(cabinet.DRAWER_1_HEIGHT))
+        wanted = cabinet.formula_sizes(
+            self.base_cabinet.sizes, self.base_cabinet.shelf_count,
+            self.base_cabinet.door_count, drawer_count)[cabinet.DRAWER_1_HEIGHT]
+        if abs(top - feet(wanted)) > feet(0.01):
+            raise Exception("Revit did not take the height of the drawers.")
 
     def link(self, solid, setting, name):
         """Let the family parameter 'name' decide a setting of this solid,
@@ -697,13 +720,16 @@ def find_type(doc, family, type_name):
 
 def has_sizes(symbol, base_cabinet):
     """True if the type has exactly this cabinet's sizes (to 0.01 mm) and
-    number of shelves, doors and drawers."""
-    for name, mm in base_cabinet.sizes.items():
+    number of shelves, doors and drawers, and equal drawers or not."""
+    equal = cabinet.is_equal_stack(base_cabinet.sizes, base_cabinet.door_count,
+                                   base_cabinet.drawer_count)
+    for name, mm in lengths_of(base_cabinet).items():
         if (name == cabinet.DOOR_GAP and base_cabinet.door_count == 0
                 and base_cabinet.drawer_count == 0):
             continue  # without fronts, the gap between them changes nothing
-        if name == cabinet.TOP_DRAWER_HEIGHT and base_cabinet.drawer_count == 0:
-            continue  # without drawers, it changes nothing
+        if (name == cabinet.TOP_DRAWER_HEIGHT
+                and (base_cabinet.drawer_count == 0 or equal)):
+            continue  # without drawers, or with equal ones, it is not used
         if abs(symbol.LookupParameter(name).AsDouble() - feet(mm)) > feet(0.01):
             return False
     for name, count in counts_of(base_cabinet).items():
@@ -813,7 +839,7 @@ def ready_type(doc, family, base_cabinet, type_name=None):
         symbol = find_type(doc, family, type_name)
         if symbol is None:
             symbol = family_types(doc, family)[0].Duplicate(type_name)
-        for name, mm in base_cabinet.sizes.items():
+        for name, mm in lengths_of(base_cabinet).items():
             # Set() can refuse without an error: it returns False.
             if not symbol.LookupParameter(name).Set(feet(mm)):
                 raise Exception("Revit refused the size for " + name)
@@ -903,7 +929,8 @@ def read_type(symbol):
     A family from an earlier version of the tool has no drawers, and maybe
     no doors or shelves. The counts it does not have are read as 0, and a
     missing Top Drawer Height as its start size (it changes nothing
-    without drawers)."""
+    without drawers). Equal Drawers goes in the sizes, as 1 or 0, as in
+    cabinet.py."""
     sizes = {}
     for name in ([cabinet.WIDTH, cabinet.HEIGHT, cabinet.DEPTH]
                  + NEW_PARAMETERS + DRAWER_SIZES):
@@ -911,8 +938,10 @@ def read_type(symbol):
         sizes[name] = parameter.AsDouble() * MM_PER_FOOT if parameter else 0.0
     if not symbol.LookupParameter(cabinet.TOP_DRAWER_HEIGHT):
         sizes[cabinet.TOP_DRAWER_HEIGHT] = float(cabinet.TOP_DRAWER_FIELD[2])
+    equal = symbol.LookupParameter(cabinet.EQUAL_DRAWERS)
+    sizes[cabinet.EQUAL_DRAWERS] = equal.AsInteger() if equal else 0
     counts = []
-    for name in COUNTS + DRAWER_COUNTS:
+    for name in COUNTS + [cabinet.DRAWER_COUNT]:
         parameter = symbol.LookupParameter(name)
         counts.append(parameter.AsInteger() if parameter else 0)
     shelf_count, door_count, drawer_count = counts
