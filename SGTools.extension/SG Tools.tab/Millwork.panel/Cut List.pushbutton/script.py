@@ -1,15 +1,15 @@
 # -*- coding: utf-8 -*-
-__doc__ = """List the panels to cut for your base cabinets.
+__doc__ = """List the panels to cut for base cabinets and countertops.
 ____________________________________________________________________
 What it does:
-Makes a table for each Base Cabinet type: every part, its
-material, how many pieces to cut, and its length, width and
-thickness. You can put the tables on your cabinet sheets, and save
-the list as a CSV file, which opens in Excel.
+Makes a table for each Base Cabinet and Countertop type: every
+part, its material, how many pieces to cut, and its length, width
+and thickness. You can put the tables on your cabinet sheets, and
+save the list as a CSV file, which opens in Excel.
 ____________________________________________________________________
 How to use:
-1. Select the base cabinets you want in the list. Select nothing
-   to list every one in the project.
+1. Select the base cabinets and countertops you want in the list.
+   Select nothing to list every one in the project.
 2. Click this button. The tables open in a window.
 3. Add to sheet puts each table on the sheets that Cabinet Sheet
    made for its type. Save CSV makes the file. The window stays
@@ -28,7 +28,11 @@ Good to know:
 - Changes you made in Edit Type are included. Shelves, doors and
   drawers that are not shown are left out. A drawer over doors
   adds a drawer rail. Each drawer box adds two drawer sides, a
-  drawer box front, a drawer back and a drawer bottom.
+  drawer box front, a drawer back and a drawer bottom. A sink
+  base has a false front, and no back, top rails or shelves.
+- A countertop has a row for itself, and one for its sink cut-out,
+  with the bowl depth as its thickness. Countertops have no sheets
+  yet, so Add to sheet leaves them out.
 - A type without sheets is skipped. Run Cabinet Sheet first.
 - The table goes in an empty place on the sheet, with letters as
   large as fit there. If there is no room, it gets a sheet of its
@@ -40,9 +44,9 @@ Good to know:
 - One Undo takes back the table of one cabinet type.
 - Cabinets inside a selected group are not seen as selected.
 ____________________________________________________________________
-Version 0.4 (December 2026), drawer fronts and boxes. Drawer fronts
-tested by hand in Revit 2027, drawer boxes not yet.
-Version 0.3 was tested in Revit 2027, version 0.1 also in 2024."""
+Version 0.5 (December 2026), sink base and countertops. Not yet
+tested by hand.
+Version 0.4 (drawers) was tested in Revit 2027, 0.1 also in 2024."""
 __title__ = "Cut\nList"
 __author__ = "Sonu George"
 
@@ -57,7 +61,8 @@ from System.Windows import SystemParameters, Visibility
 
 from pyrevit import revit, DB, forms
 
-from sgtools import STYLES, cabinet, millworkrevit, sheetrevit, sheettable
+from sgtools import (STYLES, cabinet, countertop, countertoprevit,
+                     millworkrevit, sheetrevit, sheettable)
 
 doc = revit.doc
 uidoc = revit.uidoc
@@ -134,7 +139,10 @@ class Table(object):
 
     def __init__(self, cut, imperial):
         self.type_name, how_many, rows, self.symbol = cut
-        self.cabinets = count_text(how_many, "cabinet")
+        self.is_countertop = (self.symbol.Family.Name
+                              == countertop.FAMILY_NAME)
+        self.cabinets = count_text(
+            how_many, "countertop" if self.is_countertop else "cabinet")
         self.rows = [Row(cabinet.cut_texts(row, imperial)) for row in rows]
         self.imperial = imperial
         self.look_for_sheets()
@@ -142,6 +150,10 @@ class Table(object):
     def look_for_sheets(self):
         """Find the sheets of this type, and write in 'sheets' what the
         window says about them."""
+        if self.is_countertop:
+            self.found = []
+            self.sheets = "No sheets for countertops yet"
+            return
         self.found = sheetrevit.find_sheets(doc, self.symbol)
         if not self.found:
             self.sheets = "No sheet yet"
@@ -208,6 +220,8 @@ class CutListWindow(forms.WPFWindow):
         no_sheets = []  # the names of the types without sheets
         problems = []
         for item in self.items:
+            if item.is_countertop:
+                continue  # countertops have no sheets yet
             # Look again, because the sheets can have changed since.
             item.look_for_sheets()
             if not item.found:
@@ -257,23 +271,31 @@ if doc.IsFamilyDocument:
                 sub_msg="It lists the base cabinets that are placed in a project.",
                 exitscript=True)
 
-# 2. Find the cabinets: the selected ones, or every one in the project if
-#    no base cabinet is selected.
-cabinets = millworkrevit.find_cabinets(doc, uidoc.Selection.GetElementIds())
+# 2. Find the cabinets and countertops: the selected ones, or every one
+#    in the project if none is selected.
+selected = uidoc.Selection.GetElementIds()
+cabinets = millworkrevit.find_cabinets(doc, selected)
+tops = countertoprevit.find_countertops(doc, selected)
 where = "selected"
-if not cabinets:
+if not cabinets and not tops:
     cabinets = millworkrevit.find_cabinets(doc)
+    tops = countertoprevit.find_countertops(doc)
     where = "in the project"
-if not cabinets:
-    forms.alert("There are no base cabinets in this project.",
-                sub_msg="Place one with the Base Cabinet button first.",
+if not cabinets and not tops:
+    forms.alert("There are no base cabinets or countertops in this project.",
+                sub_msg="Place one with the Base Cabinet or Countertop "
+                        "button first.",
                 exitscript=True)
 
-# 3. Make the cut list of each type, in the project's unit.
-lists = millworkrevit.cut_lists(cabinets)
+# 3. Make the cut list of each type, in the project's unit: the cabinets
+#    first, then the countertops.
+lists = millworkrevit.cut_lists(cabinets) + countertoprevit.cut_lists(tops)
 imperial = doc.DisplayUnitSystem == DB.DisplayUnit.IMPERIAL
+found = [count_text(len(cabinets), "cabinet")] if cabinets else []
+if tops:
+    found.append(count_text(len(tops), "countertop"))
 about = "{0} {1}, {2}. Sizes in {3}.".format(
-    count_text(len(cabinets), "cabinet"), where,
+    " and ".join(found), where,
     count_text(len(lists), "type"), "inches" if imperial else "mm")
 
 # 4. Show them in a window. Its buttons save the list and put the tables

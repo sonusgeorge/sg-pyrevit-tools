@@ -79,6 +79,13 @@ TOP_DRAWER_FIELD = ("top_drawer_height", TOP_DRAWER_HEIGHT, '150', '6')
 EQUAL_DRAWERS = "Equal Drawers"
 EQUAL_FIELD = "equal_drawers"
 
+# Whether the cabinet is a sink base: no back, no top rails and no shelves,
+# because the sink bowl and its pipes take that space, and a false front at
+# the top (drawer 1's front, without a box). A yes/no like Equal Drawers,
+# and kept in 'sizes' (as 1 or 0) in the same way. (Name of its tick box.)
+SINK_BASE = "Sink Base"
+SINK_FIELD = "sink_base"
+
 # The sizes of the drawer boxes. The window does not ask for them, like
 # FIXED, but they depend on the project, like the door gap. In mm.
 SLIDE_CLEARANCE = "Slide Clearance"          # for a slide, on each side
@@ -639,6 +646,69 @@ def least_drawer_front(sizes):
     return max(MIN_FRONT_MM, MIN_BOX_MM + 2 * box_margin(sizes))
 
 
+# ---------------------------------------------------------------- sink base
+
+# A sink base is a cabinet with doors and one drawer front at the top, like
+# any other, with Sink Base ticked. Formulas then hide what the sink bowl
+# and its pipes would run into: the back, the two top rails, the drawer rail
+# and the shelves. Drawer 1's front stays as a false front, and its box is
+# hidden. Nothing new is drawn, so a sink base needs no new planes or
+# panels. Like the drawers, all of this is added to the family last.
+
+SHOW_BACK = "Show Back"
+SHOW_TOP_RAILS = "Show Top Rails"
+SHOW_DRAWER_1_BOX = "Show Drawer 1 Box"
+
+# Drawer 1's front, in a sink base. It is the same panel; only its name in
+# the cut list and on the sheet changes.
+FALSE_FRONT = "False Front"
+
+NOT_SINK = "not({0})".format(SINK_BASE)
+
+# (parameter, what it holds, formula), like FORMULAS.
+SINK_FORMULAS = [
+    (SHOW_BACK, "yes/no", NOT_SINK),
+    (SHOW_TOP_RAILS, "yes/no", NOT_SINK),
+    (SHOW_DRAWER_1_BOX, "yes/no",
+     "and({0} > 0, {1})".format(DRAWERS_SHOWN, NOT_SINK)),
+]
+
+# Four parameters get a new formula once Sink Base is in. A sink base always
+# has 1 or 2 doors, one front at the top, no shelves and no drawer rail.
+# Without Sink Base ticked they give what they gave before.
+FORMULAS_WITH_SINK = [
+    (DOORS_SHOWN,
+     "if({0}, if({1} > 2, 2, if({1} < 1, 1, {1})), {2})".format(
+         SINK_BASE, DOOR_COUNT, shown_formula(DOOR_COUNT, MAX_DOORS))),
+    (DRAWERS_SHOWN, "if({0}, 1, {1})".format(SINK_BASE, DRAWER_FORMULAS[0][2])),
+    (SHELVES_SHOWN,
+     "if({0}, 0, {1})".format(SINK_BASE, SHELF_FORMULAS_WITH_DRAWERS[0][1])),
+    (SHOW_DRAWER_RAIL, "and({0}, {1})".format(OVER_DOORS, NOT_SINK)),
+]
+
+# The panels that a sink base hides, with the yes/no parameter that does it.
+# Drawer 1's box was shown with Show Drawer 1 before.
+SINK_LINKS = ([("Back Panel", SHOW_BACK),
+               ("Front Rail", SHOW_TOP_RAILS),
+               ("Back Rail", SHOW_TOP_RAILS)]
+              + [(part[0], SHOW_DRAWER_1_BOX) for part in DRAWER_BOXES[0]])
+SINK_HIDDEN = [panel for panel, _shown_by in SINK_LINKS]
+
+
+def is_sink(sizes):
+    """True if these sizes are of a sink base."""
+    return bool(sizes.get(SINK_BASE, 0))
+
+
+def sink_counts(sizes, shelf_count, door_count, drawer_count):
+    """The numbers of shelves, doors and drawers that show. For a sink base
+    that is what FORMULAS_WITH_SINK give: no shelves, 1 or 2 doors and one
+    front, whatever was typed in Edit Type. Other cabinets keep theirs."""
+    if not is_sink(sizes):
+        return shelf_count, door_count, drawer_count
+    return 0, max(1, min(door_count, MAX_DOORS)), 1
+
+
 # ---------------------------------------------------------------- the formulas, worked out
 
 def shown(count, most):
@@ -785,7 +855,10 @@ def panel_boxes(sizes, shelf_count, door_count, drawer_count):
     shelves = shelves_shown(shelf_count, door_count, drawer_count)
     doors = shown(door_count, MAX_DOORS)
     drawers = drawers_shown(door_count, drawer_count)
-    rail = [DRAWER_RAIL] if is_over_doors(door_count, drawer_count) else []
+    sink = is_sink(sizes)
+    rail = []
+    if is_over_doors(door_count, drawer_count) and not sink:
+        rail = [DRAWER_RAIL]
     drawer_boxes = []
     if has_boxes(sizes):
         for box in DRAWER_BOXES[:drawers]:
@@ -793,14 +866,19 @@ def panel_boxes(sizes, shelf_count, door_count, drawer_count):
     boxes = {}
     for panel in (PANELS + SHELVES[:shelves] + DOORS[:doors]
                   + DRAWERS[:drawers] + rail + drawer_boxes):
+        if sink and panel[0] in SINK_HIDDEN:
+            continue  # the back, the top rails and drawer 1's box
         boxes[panel[0]] = [(positions[first], positions[last])
                            for first, last in panel[1:]]
+    # In a sink base, drawer 1's front is the false front.
+    if sink and DRAWERS[0][0] in boxes:
+        boxes[FALSE_FRONT] = boxes.pop(DRAWERS[0][0])
     return boxes
 
 
 def material_parameter(panel):
     """The family parameter that holds the material of this panel."""
-    if panel in [front[0] for front in DOORS + DRAWERS]:
+    if panel in [front[0] for front in DOORS + DRAWERS] + [FALSE_FRONT]:
         return DOOR_MATERIAL
     if panel in ALL_BOX_PARTS:
         return DRAWER_BOX_MATERIAL
@@ -827,6 +905,7 @@ CUT_PARTS = [
     ("Shelf", "z", [shelf[0] for shelf in SHELVES]),
     ("Door", "y", [door[0] for door in DOORS]),
     ("Drawer front", "y", [drawer[0] for drawer in DRAWERS]),
+    ("False front", "y", [FALSE_FRONT]),
     ("Drawer side", "x", [name for name in ALL_BOX_PARTS if name.endswith("Side")]),
     ("Drawer box front", "y", [box[2][0] for box in DRAWER_BOXES]),
     ("Drawer back", "y", [box[3][0] for box in DRAWER_BOXES]),
@@ -926,8 +1005,9 @@ def dimensions(base_cabinet):
     drawers = drawers_shown(door_count, drawer_count)
     equal = is_equal_stack(sizes, door_count, drawer_count)
     if (drawers > 1 and not equal) or is_over_doors(door_count, drawer_count):
-        top_drawer = panel_boxes(sizes, base_cabinet.shelf_count, door_count,
-                                 drawer_count)[DRAWERS[0][0]]
+        boxes = panel_boxes(sizes, base_cabinet.shelf_count, door_count,
+                            drawer_count)
+        top_drawer = boxes.get(DRAWERS[0][0]) or boxes[FALSE_FRONT]
         found.append((TOP_DRAWER_FIELD[0], "right",
                       boxview.edges(top_drawer, 2),
                       cut_text(sizes[TOP_DRAWER_HEIGHT], base_cabinet.imperial)))
@@ -1104,6 +1184,9 @@ def sheet_dimensions(sizes, shelf_count, door_count, drawer_count):
     if shelf_count:
         # How deep a shelf is
         lines.append((SECTION_B, "above", ["Shelf Front", "Back Panel Front"]))
+    if is_sink(sizes):
+        # A sink base has no top rails to measure.
+        lines = [line for line in lines if "Front Rail Rear" not in line[2]]
 
     found = []
     rows = {}  # {(view, side): how many lines it has so far}
@@ -1136,11 +1219,13 @@ ALL_DRAWERS = [drawer[0] for drawer in DRAWERS]
 LABELS = [
     (FRONT_VIEW, "DOOR", ["Door 2", "Door 1"]),
     (FRONT_VIEW, "DRAWER FRONT", ALL_DRAWERS),
+    (FRONT_VIEW, "FALSE FRONT", [FALSE_FRONT]),
     (FRONT_VIEW, "TOE KICK", ["Toe Kick Front"]),
     (PLAN_VIEW, "TOP RAIL", ["Back Rail"]),
     (PLAN_VIEW, "SIDE", ["Right Side"]),
     (PLAN_VIEW, "DOOR", ["Door 2", "Door 1"]),
     (PLAN_VIEW, "DRAWER FRONT", ALL_DRAWERS[:1]),
+    (PLAN_VIEW, "FALSE FRONT", [FALSE_FRONT]),
     (SECTION_A, "TOP RAIL", ["Back Rail"]),
     (SECTION_A, "SIDE", ["Right Side"]),
     (SECTION_A, "SHELF", ALL_SHELVES),
@@ -1168,6 +1253,7 @@ LABELS_3D = [
     ("TOE KICK", ["Toe Kick Right End"], (1, 0.8, 0.5)),
     ("DOOR", ["Door 2", "Door 1"], (0.99, 0, 0.02)),
     ("DRAWER FRONT", ALL_DRAWERS[:1], (0.99, 0, 0.5)),
+    ("FALSE FRONT", [FALSE_FRONT], (0.99, 0, 0.5)),
 ]
 
 
@@ -1225,7 +1311,8 @@ def sheet_labels(sizes, shelf_count, door_count, drawer_count, imperial,
             continue
         if view == SECTION_C and panel == "Bottom" and shelf_count > 0:
             continue  # a shelf lies over it
-        if view == PLAN_VIEW and part == "DOOR" and ALL_DRAWERS[0] in boxes:
+        if (view == PLAN_VIEW and part == "DOOR"
+                and (ALL_DRAWERS[0] in boxes or FALSE_FRONT in boxes)):
             continue  # seen from above, the drawer front hides the doors
         first, last = boxes[panel]["xyz".index(thin_in[panel])]
         text = label_text(part, last - first,
@@ -1414,7 +1501,7 @@ class BaseCabinet(object):
         """The name of its type in Revit: "W600 H870 D560 S1 DR1 DW1", or
         W24" H34 1/2" D24" S1 DR1 DW1 in an imperial project. S is the number
         of shelves, DR the number of doors and DW of drawers, with an E for
-        equal drawers (DW3E). Without doors there is no DR, and without
+        equal drawers (DW3E). A sink base ends in SINK. Without doors there is no DR, and without
         drawers no DW, so a cabinet from before there were doors or drawers
         keeps its name."""
         texts = []
@@ -1432,6 +1519,8 @@ class BaseCabinet(object):
             name += " DW{0}".format(self.drawer_count)
             if is_equal_stack(self.sizes, self.door_count, self.drawer_count):
                 name += "E"
+        if is_sink(self.sizes):
+            name += " SINK"
         return name
 
 
@@ -1440,8 +1529,8 @@ def check(texts, imperial):
 
     'texts' is {box name: text} for every box in FIELDS and in
     MATERIAL_FIELDS, for the box of TOP_DRAWER_FIELD, and for the boxes
-    "shelf_count", "door_count" and "drawer_count". EQUAL_FIELD is "1" when
-    its box is ticked. A material that is not in 'texts' counts as none.
+    "shelf_count", "door_count" and "drawer_count". EQUAL_FIELD and
+    SINK_FIELD are "1" when their box is ticked. A material that is not in 'texts' counts as none.
     Returns (cabinet, None) when everything is fine, or
     (None, (box name, message)) for the first box that is not."""
     sizes = dict(FIXED)
@@ -1488,6 +1577,9 @@ def check(texts, imperial):
                                .format(parameter, least_text(least, imperial),
                                        what))
 
+    sink = texts.get(SINK_FIELD, "") == "1"
+    sizes[SINK_BASE] = 1 if sink else 0
+
     shelf_count = read_count(texts.get("shelf_count", ""), MAX_SHELVES)
     if shelf_count is None:
         return None, ("shelf_count", "{0} must be a whole number from 0 to {1}."
@@ -1502,9 +1594,22 @@ def check(texts, imperial):
         return None, ("door_count", "{0} can be at most 1 at this width."
                                     .format(DOOR_COUNT))
 
+    if sink and not door_count:
+        return None, ("door_count", "A sink base has doors below its false "
+                                    "front. Set {0} to 1 or 2."
+                                    .format(DOOR_COUNT))
+
     drawer_count, problem = check_drawers(texts, sizes, door_count, imperial)
     if problem is not None:
         return None, problem
+    if sink and drawer_count != 1:
+        return None, ("drawer_count", "A sink base has one false front at the "
+                                      "top, so {0} must be 1."
+                                      .format(DRAWER_COUNT))
+    if sink and shelf_count:
+        return None, ("shelf_count", "A sink base has no shelves: the sink and "
+                                     "its pipes take the space. Set {0} to 0."
+                                     .format(SHELF_COUNT))
     if shelf_count and drawer_count and not door_count:
         return None, ("shelf_count", "A cabinet with only drawers has no "
                                      "shelves. Set {0} to 0."
@@ -1548,8 +1653,10 @@ def check_drawers(texts, sizes, door_count, imperial):
     equal = texts.get(EQUAL_FIELD, "") == "1" and drawer_count > 1
     sizes[EQUAL_DRAWERS] = 1 if equal else 0
 
-    # A drawer front must have room for its box. A door needs less.
-    least = least_drawer_front(sizes)
+    # A drawer front must have room for its box. A door needs less, and so
+    # does the false front of a sink base, which has no box.
+    sink = is_sink(sizes)
+    least = MIN_FRONT_MM if sink else least_drawer_front(sizes)
     box_text = least_text(MIN_BOX_MM, imperial)
     key, parameter, metric_start, imperial_start = TOP_DRAWER_FIELD
     mm = read_size(texts.get(key, ""), imperial)
@@ -1565,6 +1672,9 @@ def check_drawers(texts, sizes, door_count, imperial):
             example = '6, 5 1/2 or 150 mm' if imperial else '150, 140.5 or 6"'
             return None, (key, "{0} must be a size such as {1}."
                                .format(parameter, example))
+        if mm < least - SAME_MM and sink:
+            return None, (key, "{0} must be at least {1}."
+                               .format(parameter, least_text(least, imperial)))
         if mm < least - SAME_MM:
             return None, (key, "{0} must be at least {1}, so that its drawer "
                                "box is at least {2} high."
@@ -1577,7 +1687,7 @@ def check_drawers(texts, sizes, door_count, imperial):
     # The box must fit between the sides. (It always fits in the depth:
     # the two top rails need more than one slide length.)
     wide = 2 * (sizes[PANEL] + sizes[SLIDE_CLEARANCE]) + MIN_BOX_MM
-    if sizes[WIDTH] < wide - SAME_MM:
+    if sizes[WIDTH] < wide - SAME_MM and not sink:
         return None, ("width", "{0} must be at least {1}, so that a drawer box "
                                "of at least {2} fits between the sides."
                                .format(WIDTH, least_text(wide, imperial),
@@ -1599,7 +1709,10 @@ def check_drawers(texts, sizes, door_count, imperial):
     below_least = MIN_FRONT_MM if door_count else least
     room = front - below * (sizes[DOOR_GAP] + below_least)  # for the top one
     if room < least - SAME_MM:
-        if door_count:
+        if sink:
+            what = "The false front and the doors must each be at least " \
+                   "{0}.".format(least_text(MIN_FRONT_MM, imperial))
+        elif door_count:
             what = "The drawer front must be at least {0}, for its box, and " \
                    "the doors at least {1}.".format(
                        least_text(least, imperial),

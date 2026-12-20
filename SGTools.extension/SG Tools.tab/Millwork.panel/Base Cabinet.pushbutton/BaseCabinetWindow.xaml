@@ -214,6 +214,7 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
                     <TextBlock Grid.Row="0" Text="Width" Style="{StaticResource FieldName}"/>
@@ -280,6 +281,14 @@
                     <CheckBox Grid.Row="10" Grid.Column="1" x:Name="equal_drawers_cb"
                               VerticalAlignment="Center" Margin="0,8"
                               Checked="equal_changed" Unchecked="equal_changed"/>
+
+                    <!-- A sink base: no back, top rails or shelves, and a false
+                         front at the top. script.py sets and greys the counts. -->
+                    <TextBlock Grid.Row="11" Text="Sink base" Style="{StaticResource FieldName}"
+                               ToolTip="For a sink: no back, no top rails and no shelves, and a false front at the top instead of a drawer."/>
+                    <CheckBox Grid.Row="11" Grid.Column="1" x:Name="sink_base_cb"
+                              VerticalAlignment="Center" Margin="0,8"
+                              Checked="sink_changed" Unchecked="sink_changed"/>
                 </Grid>
 
                 <!-- Says so when the window changed a box by itself. Hidden

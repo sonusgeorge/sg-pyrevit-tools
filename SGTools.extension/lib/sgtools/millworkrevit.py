@@ -49,6 +49,12 @@ BOX_MATERIALS = [cabinet.DRAWER_BOX_MATERIAL]
 BOX_PARAMETERS = (BOX_SIZES + BOX_MATERIALS
                   + [name for name, _kind, _f in cabinet.BOX_FORMULAS])
 
+# The sink base's yes/no, a whole number like Equal Drawers, and its
+# formulas. They are added last of all (see add_sink).
+SINK_COUNTS = [cabinet.SINK_BASE]
+SINK_PARAMETERS = (SINK_COUNTS
+                   + [name for name, _kind, _f in cabinet.SINK_FORMULAS])
+
 # The colour of a material that the tool adds to the project, light grey.
 # Without one, Revit makes it black.
 NEW_MATERIAL_GREY = 200
@@ -69,7 +75,7 @@ NEEDED_PARAMETERS = (VERSION_02_PARAMETERS
                      + [name for name, _kind, _formula in cabinet.FORMULAS]
                      + DRAWER_SIZES + DRAWER_COUNTS
                      + [name for name, _kind, _f in cabinet.DRAWER_FORMULAS]
-                     + BOX_PARAMETERS)
+                     + BOX_PARAMETERS + SINK_PARAMETERS)
 
 # What Revit calls the kinds of parameter in cabinet.FORMULAS.
 KINDS = {
@@ -83,20 +89,23 @@ MM_PER_FOOT = 304.8
 
 def counts_of(base_cabinet):
     """How many shelves, doors and drawers a cabinet has, and whether the
-    drawers are equal (1 or 0): {family parameter: whole number}, like its
-    sizes."""
+    drawers are equal and whether it is a sink base (1 or 0): {family
+    parameter: whole number}, like its sizes."""
     return {cabinet.SHELF_COUNT: base_cabinet.shelf_count,
             cabinet.DOOR_COUNT: base_cabinet.door_count,
             cabinet.DRAWER_COUNT: base_cabinet.drawer_count,
             cabinet.EQUAL_DRAWERS: int(base_cabinet.sizes.get(
-                cabinet.EQUAL_DRAWERS, 0))}
+                cabinet.EQUAL_DRAWERS, 0)),
+            cabinet.SINK_BASE: int(base_cabinet.sizes.get(
+                cabinet.SINK_BASE, 0))}
 
 
 def lengths_of(base_cabinet):
-    """The cabinet's sizes without Equal Drawers, which cabinet.py keeps
-    with them but which is not a length: {family parameter: mm}."""
+    """The cabinet's sizes without Equal Drawers and Sink Base, which
+    cabinet.py keeps with them but which are not lengths: {family
+    parameter: mm}."""
     return dict((name, mm) for name, mm in base_cabinet.sizes.items()
-                if name != cabinet.EQUAL_DRAWERS)
+                if name not in (cabinet.EQUAL_DRAWERS, cabinet.SINK_BASE))
 
 
 def feet(mm):
@@ -216,10 +225,11 @@ class FamilyBuilder(object):
         # panels would break the sheets in older projects when they get
         # this family.
         self.add_materials()
-        # The drawers come after the materials, for the same reason, and
-        # their boxes after them.
+        # The drawers come after the materials, for the same reason, their
+        # boxes after them, and the sink base last.
         self.add_drawers()
         self.add_drawer_boxes()
+        self.add_sink()
         self.set_drawer_counts()
 
     def add_parameters(self):
@@ -250,7 +260,7 @@ class FamilyBuilder(object):
                 raise Exception("The template has no parameter called " + name)
             self.manager.Set(parameter, feet(mm))
         for name, count in counts_of(self.base_cabinet).items():
-            if name not in DRAWER_COUNTS:
+            if name not in DRAWER_COUNTS + SINK_COUNTS:
                 self.manager.Set(self.manager.get_Parameter(name), count)
 
     def set_formulas(self):
@@ -472,13 +482,33 @@ class FamilyBuilder(object):
         for solid, across, front_to_back, up in drawn:
             self.lock_panel(solid, across, front_to_back, up)
 
+    def add_sink(self):
+        """Add the sink base: its yes/no, at 0 for now, its formulas, and
+        the new formulas of four parameters that it changes. Then let the
+        new yes/no parameters show or hide the back, the top rails and
+        drawer 1's box. Nothing is drawn: a sink base only hides parts."""
+        parameter = self.manager.AddParameter(
+            cabinet.SINK_BASE, DB.GroupTypeId.Geometry,
+            DB.SpecTypeId.Boolean.YesNo, False)
+        self.manager.Set(parameter, 0)
+        for name, kind, formula in cabinet.SINK_FORMULAS:
+            parameter = self.manager.AddParameter(
+                name, DB.GroupTypeId.Constraints, KINDS[kind], False)
+            self.manager.SetFormula(parameter, formula)
+        for name, formula in cabinet.FORMULAS_WITH_SINK:
+            self.manager.SetFormula(self.manager.get_Parameter(name), formula)
+        self.doc.Regenerate()
+        for panel, shown_by in cabinet.SINK_LINKS:
+            self.link(self.solids[panel], DB.BuiltInParameter.IS_VISIBLE_PARAM,
+                      shown_by)
+
     def set_drawer_counts(self):
-        """Now the real number of drawers, and whether they are equal.
-        Check that Revit worked out the drawers and their boxes as
-        cabinet.py does."""
+        """Now the real number of drawers, whether they are equal, and
+        whether it is a sink base. Check that Revit worked out the drawers
+        and their boxes as cabinet.py does."""
         drawer_count = self.base_cabinet.drawer_count
         counts = counts_of(self.base_cabinet)
-        for name in DRAWER_COUNTS:
+        for name in DRAWER_COUNTS + SINK_COUNTS:
             self.manager.Set(self.manager.get_Parameter(name), counts[name])
         self.doc.Regenerate()
         shown = self.manager.CurrentType.AsInteger(
@@ -651,11 +681,14 @@ def file_problem(app, path):
         return "An earlier version of this tool made it, without doors."
     if missing and all(name in MATERIALS for name in missing):
         return "An earlier version of this tool made it, without materials."
-    if missing and all(name in BOX_PARAMETERS for name in missing):
+    if missing and all(name in SINK_PARAMETERS for name in missing):
+        return "An earlier version of this tool made it, without sink bases."
+    if missing and all(name in BOX_PARAMETERS + SINK_PARAMETERS
+                       for name in missing):
         return "An earlier version of this tool made it, without drawer boxes."
     drawers = (DRAWER_SIZES + DRAWER_COUNTS
                + [name for name, _kind, _f in cabinet.DRAWER_FORMULAS]
-               + BOX_PARAMETERS)
+               + BOX_PARAMETERS + SINK_PARAMETERS)
     if missing and all(name in MATERIALS + drawers for name in missing):
         if any(name in MATERIALS for name in missing):
             return ("An earlier version of this tool made it, without "
@@ -703,7 +736,7 @@ def load_family(doc, path, family_name):
     cabinets stay as they are."""
     # {count or material parameter: the types that don't have it yet}
     old_types = {}
-    for name in COUNTS + MATERIALS + DRAWER_COUNTS:
+    for name in COUNTS + MATERIALS + DRAWER_COUNTS + SINK_COUNTS:
         old_types[name] = types_without(doc, family_name, name)
     with revit.Transaction("Load " + family_name, doc=doc, log_errors=False):
         # LoadFamily hands the family back through an "out" value, which
@@ -728,7 +761,8 @@ def types_without(doc, family_name, name):
     """The ids of this family's types that don't have the parameter
     'name', because an earlier version of the tool made the family: 0.2
     had no Shelf Count, 0.5 no Door Count, 0.8 no materials, 0.9 no
-    Drawer Count and 0.10 no Drawer Box Material. Ids,
+    Drawer Count, 0.10 no Drawer Box Material at first, and 0.10 before
+    the sink base no Sink Base. Ids,
     because Revit replaces the family when a new one is loaded, but its
     types keep their ids."""
     family = find_family(doc, family_name)
@@ -870,8 +904,9 @@ def has_materials(symbol, base_cabinet):
                 and base_cabinet.drawer_count == 0):
             continue
         if (parameter_name == cabinet.DRAWER_BOX_MATERIAL
-                and base_cabinet.drawer_count == 0):
-            continue
+                and (base_cabinet.drawer_count == 0
+                     or cabinet.is_sink(base_cabinet.sizes))):
+            continue  # no drawer boxes, or only a false front
         if cabinet.find_name(wanted, [names[parameter_name]]) is None:
             return False
     return True
@@ -1009,6 +1044,8 @@ def read_type(symbol):
         sizes[cabinet.TOP_DRAWER_HEIGHT] = float(cabinet.TOP_DRAWER_FIELD[2])
     equal = symbol.LookupParameter(cabinet.EQUAL_DRAWERS)
     sizes[cabinet.EQUAL_DRAWERS] = equal.AsInteger() if equal else 0
+    sink = symbol.LookupParameter(cabinet.SINK_BASE)
+    sizes[cabinet.SINK_BASE] = sink.AsInteger() if sink else 0
     box_sizes = [symbol.LookupParameter(name) for name in BOX_SIZES]
     if all(box_sizes):
         for name, parameter in zip(BOX_SIZES, box_sizes):
@@ -1017,7 +1054,8 @@ def read_type(symbol):
     for name in COUNTS + [cabinet.DRAWER_COUNT]:
         parameter = symbol.LookupParameter(name)
         counts.append(parameter.AsInteger() if parameter else 0)
-    shelf_count, door_count, drawer_count = counts
+    # A sink base shows what its formulas allow, whatever was typed.
+    shelf_count, door_count, drawer_count = cabinet.sink_counts(sizes, *counts)
     return sizes, shelf_count, door_count, drawer_count
 
 

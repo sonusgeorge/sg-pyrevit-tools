@@ -4,12 +4,12 @@ ____________________________________________________________________
 What it does:
 Makes a Casework family called "Base Cabinet" from ten panels: the
 sides, bottom, top rails, back and toe kick, with 0 to 5 shelves,
-0 to 2 doors and 0 to 4 drawers. Each size you ask for becomes a
-type of that family, such as "W600 H870 D560 S1 DR2 DW1" (1 shelf,
-2 doors, 1 drawer), with inches in an imperial project. You can
-choose a material for the cabinet, one for the doors and drawer
-fronts, and one for the drawer boxes. All of it can be changed
-later in Edit Type.
+0 to 2 doors and 0 to 4 drawers, or as a sink base. Each size you
+ask for becomes a type of that family, such as
+"W600 H870 D560 S1 DR2 DW1" (1 shelf, 2 doors, 1 drawer), with
+inches in an imperial project. You can choose a material for the
+cabinet, one for the doors and drawer fronts, and one for the
+drawer boxes. All of it can be changed later in Edit Type.
 ____________________________________________________________________
 How to use:
 1. Open a floor plan and click this button.
@@ -39,6 +39,10 @@ Good to know:
   front: the top one is Top drawer height and the others share the
   rest, or with Equal drawers all are equally high. 2 or more
   drawers set the doors and shelves to 0.
+- Sink base: no back, no top rails and no shelves, for the sink
+  and its pipes, and a false front at the top instead of a drawer.
+  Ticking it sets the shelves to 0 and the drawers to 1. The sink
+  itself comes with the Countertop button.
 - Behind each drawer front is a drawer box, made to fit side-mount
   slides, and as deep as a whole slide length (50 mm or 2" steps).
   Its sizes, such as Slide Clearance and Drawer Box Thickness, are
@@ -53,9 +57,9 @@ Good to know:
   before it uses or replaces it.
 - Shift+click to make the family file again.
 ____________________________________________________________________
-Version 0.10 (December 2026), drawers with boxes. Drawer fronts
-tested by hand in Revit 2027, drawer boxes not yet.
-Version 0.9 was tested in Revit 2027, version 0.8 also in 2024."""
+Version 0.11 (December 2026), sink base. Not yet tested by hand.
+Version 0.10 (drawers with boxes) was tested in Revit 2027, 0.8
+also in 2024."""
 __title__ = "Base\nCabinet"
 __author__ = "Sonu George"
 
@@ -230,6 +234,7 @@ class BaseCabinetWindow(forms.WPFWindow):
         box has no text, so it is "1" when ticked and "0" when not."""
         texts = dict((key, box.Text) for key, box in self.boxes.items())
         texts[cabinet.EQUAL_FIELD] = "1" if self.equal_drawers_cb.IsChecked else "0"
+        texts[cabinet.SINK_FIELD] = "1" if self.sink_base_cb.IsChecked else "0"
         return texts
 
     def read_drawer_count(self):
@@ -240,13 +245,17 @@ class BaseCabinetWindow(forms.WPFWindow):
     def grey_drawer_boxes(self):
         """Grey out what does not count now: Equal drawers with fewer than
         2 drawers, Top drawer height without drawers or with equal ones,
-        and the drawer box material without drawers."""
+        and the drawer box material without drawers. A sink base sets its
+        shelves and drawers itself, and its false front has no box."""
+        sink = bool(self.sink_base_cb.IsChecked)
         drawers = self.read_drawer_count()
-        stack = drawers > 1
+        stack = drawers > 1 and not sink
         self.equal_drawers_cb.IsEnabled = stack
         equal = stack and bool(self.equal_drawers_cb.IsChecked)
         self.top_drawer_height_tb.IsEnabled = drawers != 0 and not equal
-        self.drawer_box_material_cb.IsEnabled = drawers != 0
+        self.drawer_box_material_cb.IsEnabled = drawers != 0 and not sink
+        self.shelf_count_tb.IsEnabled = not sink
+        self.drawer_count_tb.IsEnabled = not sink
 
     def redraw(self):
         """Draw the cabinet with what is typed now. If that can't work,
@@ -264,7 +273,8 @@ class BaseCabinetWindow(forms.WPFWindow):
             cabinet.panel_boxes(result.sizes, result.shelf_count,
                                 result.door_count, result.drawer_count),
             # The doors and drawer fronts, to see through
-            [front[0] for front in cabinet.DOORS + cabinet.DRAWERS],
+            [front[0] for front in cabinet.DOORS + cabinet.DRAWERS]
+            + [cabinet.FALSE_FRONT],
             cabinet.dimensions(result))
 
     def box_entered(self, sender, args):
@@ -339,6 +349,36 @@ class BaseCabinetWindow(forms.WPFWindow):
                         "{0} were set to 0.".format(" and ".join(changed)))
                     self.auto_note.Visibility = Visibility.Visible
             self.last_drawer_count = drawers
+        self.grey_drawer_boxes()
+        self.redraw()
+
+    def sink_changed(self, sender, args):
+        """Runs when Sink base is ticked or unticked. Ticking it sets the
+        shelves to 0, the drawers to 1 (the false front) and, without
+        doors, the doors to 2, and a teal note says what changed."""
+        if self.preview is None:
+            return  # the boxes are still being filled for the first time
+        self.notice.Visibility = Visibility.Collapsed
+        self.auto_note.Visibility = Visibility.Collapsed
+        if self.sink_base_cb.IsChecked:
+            changed = []
+            for box, wanted, name in [
+                    (self.shelf_count_tb, ["0"], "shelves 0"),
+                    (self.drawer_count_tb, ["1"], "drawers 1 (the false front)"),
+                    (self.door_count_tb, ["1", "2"], "doors 2")]:
+                if box.Text.strip() not in wanted:
+                    changed.append(name)
+            # Each of these runs count_changed. The drawers go to 1 last
+            # but one, so the stack rule there never sees 2 or more.
+            self.equal_drawers_cb.IsChecked = False
+            if self.door_count_tb.Text.strip() not in ("1", "2"):
+                self.door_count_tb.Text = "2"
+            self.shelf_count_tb.Text = "0"
+            self.drawer_count_tb.Text = "1"
+            if changed:
+                self.auto_note.Text = "Set for a sink base: {0}.".format(
+                    ", ".join(changed))
+                self.auto_note.Visibility = Visibility.Visible
         self.grey_drawer_boxes()
         self.redraw()
 
@@ -588,7 +628,7 @@ if family is not None:
 is_ours = family is not None and millworkrevit.is_our_cabinet(doc, family)
 is_ready = is_ours and millworkrevit.is_up_to_date(doc, family)
 if is_ours and not is_ready:
-    missing = "drawer boxes"
+    missing = "sink bases"
     if not millworkrevit.has_parameters(doc, family, [cabinet.DOOR_COUNT]):
         missing = "doors, materials or drawers"
     elif not millworkrevit.has_parameters(doc, family,
@@ -596,6 +636,9 @@ if is_ours and not is_ready:
         missing = "materials or drawers"
     elif not millworkrevit.has_parameters(doc, family, [cabinet.DRAWER_COUNT]):
         missing = "drawers"
+    elif not millworkrevit.has_parameters(doc, family,
+                                          [cabinet.DRAWER_BOX_MATERIAL]):
+        missing = "drawer boxes or sink bases"
     ask("Update the family \"{}\" in this project?".format(cabinet.FAMILY_NAME),
         "An earlier version of this tool made it, without {0}.\nYes loads "
         "the new one. Cabinets that are already placed stay as they are and "
