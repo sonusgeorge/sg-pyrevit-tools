@@ -146,16 +146,23 @@
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
                         <TextBlock Text="Cabinet material" Style="{StaticResource MaterialName}"
-                                   ToolTip="Every part except the doors"/>
+                                   ToolTip="Every part except the doors and drawer fronts"/>
                         <ComboBox Grid.Column="1" x:Name="cabinet_material_cb" Style="{StaticResource MaterialBox}"/>
                         <TextBlock Grid.Column="2" x:Name="cabinet_material_new" Style="{StaticResource NewMark}"/>
 
-                        <TextBlock Grid.Row="1" Text="Door material" Style="{StaticResource MaterialName}"/>
+                        <TextBlock Grid.Row="1" Text="Door material" Style="{StaticResource MaterialName}"
+                                   ToolTip="The doors and the drawer fronts"/>
                         <ComboBox Grid.Row="1" Grid.Column="1" x:Name="door_material_cb" Style="{StaticResource MaterialBox}"/>
                         <TextBlock Grid.Row="1" Grid.Column="2" x:Name="door_material_new" Style="{StaticResource NewMark}"/>
+
+                        <TextBlock Grid.Row="2" Text="Drawer box material" Style="{StaticResource MaterialName}"
+                                   ToolTip="The sides, front, back and bottom of the drawer boxes"/>
+                        <ComboBox Grid.Row="2" Grid.Column="1" x:Name="drawer_box_material_cb" Style="{StaticResource MaterialBox}"/>
+                        <TextBlock Grid.Row="2" Grid.Column="2" x:Name="drawer_box_material_new" Style="{StaticResource NewMark}"/>
                     </Grid>
                 </StackPanel>
             </Border>
@@ -172,9 +179,10 @@
                            Text="Shift+click: Create makes the family file again."/>
 
                 <!-- One row per size: its name, the box to type in, and the
-                     size the tool understood, in the project's unit. The last
-                     two rows are the number of shelves and of doors. script.py
-                     fills the boxes and writes the texts beside them. -->
+                     size the tool understood, in the project's unit. Then the
+                     number of shelves, doors and drawers, and the height of
+                     the top drawer. script.py fills the boxes and writes the
+                     texts beside them. -->
                 <Grid Margin="0,8,0,0" KeyboardNavigation.TabNavigation="Local"
                       KeyboardNavigation.TabIndex="1">
                     <Grid.Resources>
@@ -195,6 +203,10 @@
                         <ColumnDefinition Width="84"/>
                     </Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
@@ -236,7 +248,8 @@
                     <TextBlock Grid.Row="5" Grid.Column="2" x:Name="panel_thickness_size" Style="{StaticResource Understood}"/>
 
                     <!-- Counts, not sizes, so they have their own TextChanged.
-                         script.py writes "0 to 5" and "0 to 2" beside them. -->
+                         script.py writes "0 to 5", "0 to 2" and "0 to 4" beside
+                         them. -->
                     <TextBlock Grid.Row="6" Text="Shelf count" Style="{StaticResource FieldName}"/>
                     <TextBox Grid.Row="6" Grid.Column="1" x:Name="shelf_count_tb"
                              Style="{StaticResource SG.TextBox}" Margin="0,4" TextAlignment="Right" TextChanged="count_changed"/>
@@ -246,7 +259,42 @@
                     <TextBox Grid.Row="7" Grid.Column="1" x:Name="door_count_tb"
                              Style="{StaticResource SG.TextBox}" Margin="0,4" TextAlignment="Right" TextChanged="count_changed"/>
                     <TextBlock Grid.Row="7" Grid.Column="2" x:Name="door_count_hint" Style="{StaticResource Understood}"/>
+
+                    <TextBlock Grid.Row="8" Text="Drawer count" Style="{StaticResource FieldName}"
+                               ToolTip="With doors: one drawer at the top, over the doors. Without doors: a stack of drawers."/>
+                    <TextBox Grid.Row="8" Grid.Column="1" x:Name="drawer_count_tb"
+                             Style="{StaticResource SG.TextBox}" Margin="0,4" TextAlignment="Right" TextChanged="count_changed"/>
+                    <TextBlock Grid.Row="8" Grid.Column="2" x:Name="drawer_count_hint" Style="{StaticResource Understood}"/>
+
+                    <!-- A size, but only used with drawers: script.py greys it
+                         out when there are none. -->
+                    <TextBlock Grid.Row="9" Text="Top drawer height" Style="{StaticResource FieldName}"
+                               ToolTip="The height of the top drawer front. The drawers below it share the rest equally."/>
+                    <TextBox Grid.Row="9" Grid.Column="1" x:Name="top_drawer_height_tb"
+                             Style="{StaticResource SG.TextBox}" Margin="0,4" TextAlignment="Right" TextChanged="field_changed"/>
+                    <TextBlock Grid.Row="9" Grid.Column="2" x:Name="top_drawer_height_size" Style="{StaticResource Understood}"/>
+
+                    <!-- Only means something for 2 or more drawers without
+                         doors: script.py greys it out otherwise. -->
+                    <TextBlock Grid.Row="10" Text="Equal drawers" Style="{StaticResource FieldName}"
+                               ToolTip="All the drawers of a stack equally high. Top drawer height is then not used."/>
+                    <CheckBox Grid.Row="10" Grid.Column="1" x:Name="equal_drawers_cb"
+                              VerticalAlignment="Center" Margin="0,8"
+                              Checked="equal_changed" Unchecked="equal_changed"/>
+
+                    <!-- A sink base: no back, top rails or shelves, and a false
+                         front at the top. script.py sets and greys the counts. -->
+                    <TextBlock Grid.Row="11" Text="Sink base" Style="{StaticResource FieldName}"
+                               ToolTip="For a sink: no back, no top rails and no shelves, and a false front at the top instead of a drawer."/>
+                    <CheckBox Grid.Row="11" Grid.Column="1" x:Name="sink_base_cb"
+                              VerticalAlignment="Center" Margin="0,8"
+                              Checked="sink_changed" Unchecked="sink_changed"/>
                 </Grid>
+
+                <!-- Says so when the window changed a box by itself. Hidden
+                     until then. -->
+                <TextBlock x:Name="auto_note" Margin="0,6,0,0" TextWrapping="Wrap" FontSize="12"
+                           Foreground="{StaticResource SG.Accent}" Visibility="Collapsed"/>
 
                 <!-- A short note on the setback, in grey -->
                 <TextBlock Margin="0,6,0,0" TextWrapping="Wrap" FontSize="12"

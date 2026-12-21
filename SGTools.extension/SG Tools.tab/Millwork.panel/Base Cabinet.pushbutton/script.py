@@ -3,17 +3,18 @@ __doc__ = """Make a base cabinet from separate panels and place it.
 ____________________________________________________________________
 What it does:
 Makes a Casework family called "Base Cabinet" from ten panels: the
-sides, bottom, top rails, back and toe kick, with 0 to 5 shelves
-and 0 to 2 doors. Each size you ask for becomes a type of that
-family, such as "W600 H870 D560 S1 DR2" (1 shelf, 2 doors), with
+sides, bottom, top rails, back and toe kick, with 0 to 5 shelves,
+0 to 2 doors and 0 to 4 drawers, or as a sink base. Each size you
+ask for becomes a type of that family, such as
+"W600 H870 D560 S1 DR2 DW1" (1 shelf, 2 doors, 1 drawer), with
 inches in an imperial project. You can choose a material for the
-cabinet and one for the doors. All of it can be changed later in
-Edit Type.
+cabinet, one for the doors and drawer fronts, and one for the
+drawer boxes. All of it can be changed later in Edit Type.
 ____________________________________________________________________
 How to use:
 1. Open a floor plan and click this button.
-2. Type the sizes and how many shelves and doors. The picture
-   shows the cabinet while you type.
+2. Type the sizes and how many shelves, doors and drawers. The
+   picture shows the cabinet while you type.
 3. Choose the materials below the picture, or leave them at None.
    Click Create.
 4. The first time, pick the folder to save the family in. The
@@ -27,11 +28,25 @@ Good to know:
   wheel and drag to move it. Double-click goes back to the start.
 - The size you are typing is teal in the picture.
 - A pale picture means that something typed is not complete or
-  can't work. Create says what.
+  can't work. When you stop typing for a second, a red message says
+  why.
 - The cabinet is placed by the middle of its back edge.
 - The shelves are evenly spaced.
 - The doors stand in front of the box. Depth is the size without
   them.
+- Drawers: with doors, one drawer goes at the top, over the doors,
+  with a rail between them. Without doors, the drawers fill the
+  front: the top one is Top drawer height and the others share the
+  rest, or with Equal drawers all are equally high. 2 or more
+  drawers set the doors and shelves to 0.
+- Sink base: no back, no top rails and no shelves, for the sink
+  and its pipes, and a false front at the top instead of a drawer.
+  Ticking it sets the shelves to 0 and the drawers to 1. The sink
+  itself comes with the Countertop button.
+- Behind each drawer front is a drawer box, made to fit side-mount
+  slides, and as deep as a whole slide length (50 mm or 2" steps).
+  Its sizes, such as Slide Clearance and Drawer Box Thickness, are
+  in Edit Type. The slides themselves are not drawn.
 - You can type a material that is not in the list. The window then
   says "new", and Create adds it to the project in plain grey.
 - Same size, other material: the tool asks whether to change that
@@ -42,8 +57,9 @@ Good to know:
   before it uses or replaces it.
 - Shift+click to make the family file again.
 ____________________________________________________________________
-Version 0.9 (December 2026). Tested in Revit 2027. Version 0.8 was
-also tested in Revit 2024."""
+Version 0.11 (December 2026), sink base. Not yet tested by hand.
+Version 0.10 (drawers with boxes) was tested in Revit 2027, 0.8
+also in 2024."""
 __title__ = "Base\nCabinet"
 __author__ = "Sonu George"
 
@@ -55,7 +71,10 @@ import clr
 # import from a .NET library after AddReference has loaded it.
 clr.AddReference("PresentationCore")
 clr.AddReference("PresentationFramework")
+clr.AddReference("WindowsBase")  # holds DispatcherTimer
+from System import TimeSpan
 from System.Windows import Visibility
+from System.Windows.Threading import DispatcherTimer
 from System.Windows.Controls import TextBox, TextChangedEventHandler
 from System.Windows.Controls.Primitives import TextBoxBase
 
@@ -82,6 +101,9 @@ TEMPLATE_SETTING = "casework_template"
 # The sizes that always show in the picture. The others only show while
 # you are in their box.
 ALWAYS_SHOWN = ("width", "height", "depth")
+
+# How long typing must pause before the red message says what is wrong.
+PAUSE_SECONDS = 1.0
 
 
 # Every open Revit keeps its own copy of pyRevit's settings file, and
@@ -123,8 +145,9 @@ def pick_folder(owner=None):
 # ---------------------------------------------------------------- the window
 
 class BaseCabinetWindow(forms.WPFWindow):
-    """Asks for the cabinet's sizes, shelves, doors and materials. After it
-    closes, 'result' is a cabinet.BaseCabinet, or None if it was cancelled.
+    """Asks for the cabinet's sizes, shelves, doors, drawers and materials.
+    After it closes, 'result' is a cabinet.BaseCabinet, or None if it was
+    cancelled.
     'imperial' is True if a plain number means inches, False for mm.
     'material_names' are the materials the project has."""
 
@@ -157,16 +180,32 @@ class BaseCabinetWindow(forms.WPFWindow):
                 self.boxes[key].Text = imperial_start
             else:
                 self.boxes[key].Text = metric_start
-        # The numbers of shelves and doors are not sizes, so they are not
-        # in FIELDS. Beside their boxes it says what they can be.
+        # The top drawer's height is a size, but not in FIELDS.
+        key, _parameter, metric_start, imperial_start = cabinet.TOP_DRAWER_FIELD
+        self.boxes[key] = self.top_drawer_height_tb
+        self.boxes[key].Text = imperial_start if imperial else metric_start
+        # The numbers of shelves, doors and drawers are not sizes, so they
+        # are not in FIELDS. Beside their boxes it says what they can be.
         for key, start, most in [
                 ("shelf_count", cabinet.START_SHELVES, cabinet.MAX_SHELVES),
-                ("door_count", cabinet.START_DOORS, cabinet.MAX_DOORS)]:
+                ("door_count", cabinet.START_DOORS, cabinet.MAX_DOORS),
+                ("drawer_count", cabinet.START_DRAWERS, cabinet.MAX_DRAWERS)]:
             self.boxes[key] = getattr(self, key + "_tb")
             self.boxes[key].Text = start
             getattr(self, key + "_hint").Text = "0 to {0}".format(most)
+        # The drawer count before the last change: going from 0 or 1 to
+        # more drawers sets the doors and shelves to 0 (see count_changed).
+        self.last_drawer_count = self.read_drawer_count()
+        self.grey_drawer_boxes()
         self.fill_materials()
         self.show_folder()
+
+        # The timer for the red message. Each change starts it again, so
+        # it only runs out after a pause in the typing (see redraw).
+        self.pause_timer = DispatcherTimer()
+        self.pause_timer.Interval = TimeSpan.FromSeconds(PAUSE_SECONDS)
+        self.pause_timer.Tick += self.pause_over
+        self.Closed += self.window_closed
 
         # Every box is filled now, so the cabinet can be drawn.
         self.preview = Preview(self.preview_canvas, ALWAYS_SHOWN)
@@ -175,7 +214,7 @@ class BaseCabinetWindow(forms.WPFWindow):
             box.GotKeyboardFocus += self.box_entered
 
     def fill_materials(self):
-        """Fill the two lists: "None" first, then the materials of the
+        """Fill the three lists: "None" first, then the materials of the
         project. Each starts with the material chosen last time, if this
         project has it."""
         for key, _parameter in cabinet.MATERIAL_FIELDS:
@@ -191,22 +230,51 @@ class BaseCabinetWindow(forms.WPFWindow):
             self.boxes[key] = box
 
     def typed(self):
-        """The text in every box: {box name: text}."""
-        return dict((key, box.Text) for key, box in self.boxes.items())
+        """The text in every box: {box name: text}. The Equal drawers tick
+        box has no text, so it is "1" when ticked and "0" when not."""
+        texts = dict((key, box.Text) for key, box in self.boxes.items())
+        texts[cabinet.EQUAL_FIELD] = "1" if self.equal_drawers_cb.IsChecked else "0"
+        texts[cabinet.SINK_FIELD] = "1" if self.sink_base_cb.IsChecked else "0"
+        return texts
+
+    def read_drawer_count(self):
+        """The number of drawers typed, or 0 while it can't be read."""
+        count = cabinet.read_count(self.drawer_count_tb.Text, cabinet.MAX_DRAWERS)
+        return count or 0
+
+    def grey_drawer_boxes(self):
+        """Grey out what does not count now: Equal drawers with fewer than
+        2 drawers, Top drawer height without drawers or with equal ones,
+        and the drawer box material without drawers. A sink base sets its
+        shelves and drawers itself, and its false front has no box."""
+        sink = bool(self.sink_base_cb.IsChecked)
+        drawers = self.read_drawer_count()
+        stack = drawers > 1 and not sink
+        self.equal_drawers_cb.IsEnabled = stack
+        equal = stack and bool(self.equal_drawers_cb.IsChecked)
+        self.top_drawer_height_tb.IsEnabled = drawers != 0 and not equal
+        self.drawer_box_material_cb.IsEnabled = drawers != 0 and not sink
+        self.shelf_count_tb.IsEnabled = not sink
+        self.drawer_count_tb.IsEnabled = not sink
 
     def redraw(self):
         """Draw the cabinet with what is typed now. If that can't work,
-        or is only half typed, the last picture stays, but pale."""
+        or is only half typed, the last picture stays, but pale, and the
+        timer starts again: after a pause, pause_over() says why."""
         if self.preview is None:
             return  # the boxes are still being filled for the first time
+        self.pause_timer.Stop()
         result, problem = cabinet.check(self.typed(), self.imperial)
         if problem is not None:
             self.preview.fade()
+            self.pause_timer.Start()
             return
         self.preview.show(
             cabinet.panel_boxes(result.sizes, result.shelf_count,
-                                result.door_count),
-            [door[0] for door in cabinet.DOORS],  # to see through
+                                result.door_count, result.drawer_count),
+            # The doors and drawer fronts, to see through
+            [front[0] for front in cabinet.DOORS + cabinet.DRAWERS]
+            + [cabinet.FALSE_FRONT],
             cabinet.dimensions(result))
 
     def box_entered(self, sender, args):
@@ -248,13 +316,78 @@ class BaseCabinetWindow(forms.WPFWindow):
             beside.Text = "?"
         else:
             beside.Text = "= " + cabinet.size_text(mm, self.imperial)
-        # Hide the problem notice until Create is pressed again.
+        # Hide the problem notice while typing. redraw() brings it back
+        # after a pause, if it still applies.
         self.notice.Visibility = Visibility.Collapsed
         self.redraw()
 
     def count_changed(self, sender, args):
-        """Runs when the number of shelves or doors changes."""
+        """Runs when the number of shelves, doors or drawers changes.
+
+        Going from 0 or 1 drawer to 2 or more makes a stack, which has no
+        doors or shelves: those go to 0, Equal drawers is ticked, and a
+        teal note says so. Going back does not bring the doors back."""
         self.notice.Visibility = Visibility.Collapsed
+        self.auto_note.Visibility = Visibility.Collapsed
+        if self.preview is None:
+            return  # the boxes are still being filled for the first time
+        if sender.Name == "drawer_count_tb":
+            drawers = self.read_drawer_count()
+            if drawers > 1 and self.last_drawer_count <= 1:
+                self.last_drawer_count = drawers
+                # Each of these runs count_changed again, for that box.
+                changed = []
+                for box, name in [(self.door_count_tb, "the doors"),
+                                  (self.shelf_count_tb, "the shelves")]:
+                    if box.Text.strip() != "0":
+                        box.Text = "0"
+                        changed.append(name)
+                self.equal_drawers_cb.IsChecked = True
+                if changed:
+                    self.auto_note.Text = (
+                        "A stack of drawers has no doors or shelves, so "
+                        "{0} were set to 0.".format(" and ".join(changed)))
+                    self.auto_note.Visibility = Visibility.Visible
+            self.last_drawer_count = drawers
+        self.grey_drawer_boxes()
+        self.redraw()
+
+    def sink_changed(self, sender, args):
+        """Runs when Sink base is ticked or unticked. Ticking it sets the
+        shelves to 0, the drawers to 1 (the false front) and, without
+        doors, the doors to 2, and a teal note says what changed."""
+        if self.preview is None:
+            return  # the boxes are still being filled for the first time
+        self.notice.Visibility = Visibility.Collapsed
+        self.auto_note.Visibility = Visibility.Collapsed
+        if self.sink_base_cb.IsChecked:
+            changed = []
+            for box, wanted, name in [
+                    (self.shelf_count_tb, ["0"], "shelves 0"),
+                    (self.drawer_count_tb, ["1"], "drawers 1 (the false front)"),
+                    (self.door_count_tb, ["1", "2"], "doors 2")]:
+                if box.Text.strip() not in wanted:
+                    changed.append(name)
+            # Each of these runs count_changed. The drawers go to 1 last
+            # but one, so the stack rule there never sees 2 or more.
+            self.equal_drawers_cb.IsChecked = False
+            if self.door_count_tb.Text.strip() not in ("1", "2"):
+                self.door_count_tb.Text = "2"
+            self.shelf_count_tb.Text = "0"
+            self.drawer_count_tb.Text = "1"
+            if changed:
+                self.auto_note.Text = "Set for a sink base: {0}.".format(
+                    ", ".join(changed))
+                self.auto_note.Visibility = Visibility.Visible
+        self.grey_drawer_boxes()
+        self.redraw()
+
+    def equal_changed(self, sender, args):
+        """Runs when Equal drawers is ticked or unticked."""
+        if self.preview is None:
+            return  # the boxes are still being filled for the first time
+        self.notice.Visibility = Visibility.Collapsed
+        self.grey_drawer_boxes()
         self.redraw()
 
     def material_changed(self, sender, args):
@@ -268,14 +401,32 @@ class BaseCabinetWindow(forms.WPFWindow):
         self.notice.Visibility = Visibility.Collapsed
         self.redraw()
 
+    def show_problem(self, problem):
+        """Say in red what is wrong. 'problem' is (box name, message)."""
+        _key, message = problem
+        self.notice_tb.Text = message
+        self.notice.Visibility = Visibility.Visible
+
+    def pause_over(self, sender, args):
+        """Runs when the typing has paused for PAUSE_SECONDS. If what is
+        typed still can't work, say why. The cursor stays where it is."""
+        self.pause_timer.Stop()
+        _result, problem = cabinet.check(self.typed(), self.imperial)
+        if problem is not None:
+            self.show_problem(problem)
+
+    def window_closed(self, sender, args):
+        # A timer still running would call pause_over on a closed window.
+        self.pause_timer.Stop()
+
     def create_clicked(self, sender, args):
         result, problem = cabinet.check(self.typed(), self.imperial)
         if problem is not None:
             # Say what is wrong in red, and put the cursor in that box.
             # The window stays open.
-            key, message = problem
-            self.notice_tb.Text = message
-            self.notice.Visibility = Visibility.Visible
+            self.pause_timer.Stop()
+            self.show_problem(problem)
+            key = problem[0]
             self.boxes[key].Focus()
             if isinstance(self.boxes[key], TextBox):  # not a list
                 self.boxes[key].SelectAll()
@@ -300,10 +451,13 @@ def ask(question, details):
 
 
 def material_text(materials):
-    """The two materials in words: cabinet Plywood, doors None."""
-    return "cabinet {0}, doors {1}".format(
+    """The three materials in words: cabinet Plywood, doors None,
+    drawer boxes Birch. A type from before there were drawer boxes has
+    no material for them: that reads None too."""
+    return "cabinet {0}, doors {1}, drawer boxes {2}".format(
         materials[cabinet.CABINET_MATERIAL] or cabinet.NO_MATERIAL,
-        materials[cabinet.DOOR_MATERIAL] or cabinet.NO_MATERIAL)
+        materials[cabinet.DOOR_MATERIAL] or cabinet.NO_MATERIAL,
+        materials.get(cabinet.DRAWER_BOX_MATERIAL) or cabinet.NO_MATERIAL)
 
 
 def ask_type_name(family, symbol, base_cabinet):
@@ -447,7 +601,7 @@ if doc.IsFamilyDocument:
                         "placed there.",
                 exitscript=True)
 
-# 2. Ask for the sizes, shelves, doors and materials. The sizes are in the
+# 2. Ask for the sizes, shelves, doors, drawers and materials. The sizes are in the
 #    project's unit: inches in an imperial project, mm in a metric one.
 #    The window checks everything before it closes. Cancel, Esc or the x
 #    stops the tool. Remember the materials for the next time.
@@ -474,9 +628,17 @@ if family is not None:
 is_ours = family is not None and millworkrevit.is_our_cabinet(doc, family)
 is_ready = is_ours and millworkrevit.is_up_to_date(doc, family)
 if is_ours and not is_ready:
-    missing = "materials"
+    missing = "sink bases"
     if not millworkrevit.has_parameters(doc, family, [cabinet.DOOR_COUNT]):
-        missing = "doors or materials"
+        missing = "doors, materials or drawers"
+    elif not millworkrevit.has_parameters(doc, family,
+                                          [cabinet.CABINET_MATERIAL]):
+        missing = "materials or drawers"
+    elif not millworkrevit.has_parameters(doc, family, [cabinet.DRAWER_COUNT]):
+        missing = "drawers"
+    elif not millworkrevit.has_parameters(doc, family,
+                                          [cabinet.DRAWER_BOX_MATERIAL]):
+        missing = "drawer boxes or sink bases"
     ask("Update the family \"{}\" in this project?".format(cabinet.FAMILY_NAME),
         "An earlier version of this tool made it, without {0}.\nYes loads "
         "the new one. Cabinets that are already placed stay as they are and "
