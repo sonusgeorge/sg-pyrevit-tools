@@ -1,0 +1,357 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Millwork Set"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" ShowInTaskbar="False"
+        SizeToContent="WidthAndHeight"
+        WindowStartupLocation="CenterOwner"
+        Loaded="window_loaded">
+
+    <!-- Looks that only this window uses. The colours come from the shared
+         styles.xaml. -->
+    <Window.Resources>
+        <!-- One of a few choices, side by side: the chosen one is teal -->
+        <Style x:Key="Choice" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{StaticResource SG.Ink}"/>
+            <Setter Property="Background" Value="{StaticResource SG.Surface}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource SG.Line}"/>
+            <Setter Property="Padding" Value="12,5"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border CornerRadius="6" BorderThickness="1.5"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{StaticResource SG.Hover}"/>
+                </Trigger>
+                <Trigger Property="IsKeyboardFocused" Value="True">
+                    <Setter Property="BorderBrush" Value="{StaticResource SG.Accent}"/>
+                </Trigger>
+                <Trigger Property="IsChecked" Value="True">
+                    <Setter Property="Foreground" Value="{StaticResource SG.OnAccent}"/>
+                    <Setter Property="Background" Value="{StaticResource SG.Accent}"/>
+                    <Setter Property="BorderBrush" Value="{StaticResource SG.Accent}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- A button that can't be used now is pale -->
+        <Style x:Key="SmallButton" TargetType="Button" BasedOn="{StaticResource SG.Button}">
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="Padding" Value="10,5"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
+            <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.4"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="FieldName" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="0,0,12,0"/>
+        </Style>
+        <Style x:Key="Heading" TargetType="TextBlock">
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Margin" Value="0,0,0,4"/>
+        </Style>
+        <Style x:Key="Size" TargetType="TextBox" BasedOn="{StaticResource SG.TextBox}">
+            <Setter Property="Margin" Value="0,3"/>
+            <Setter Property="TextAlignment" Value="Right"/>
+        </Style>
+        <Style x:Key="NewMark" TargetType="TextBlock">
+            <Setter Property="Text" Value="new"/>
+            <Setter Property="ToolTip" Value="This project does not have this material yet. Create adds it."/>
+            <Setter Property="Margin" Value="8,0,0,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Foreground" Value="{StaticResource SG.Accent}"/>
+            <Setter Property="Visibility" Value="Collapsed"/>
+        </Style>
+            <!-- How such a list looks, used only here. Windows
+                 finds the text and the list by the two names
+                 that start with PART_, so keep those. -->
+            <Style x:Key="MaterialBox" TargetType="ComboBox">
+                <Setter Property="IsEditable" Value="True"/>
+                <Setter Property="MaxDropDownHeight" Value="240"/>
+                <Setter Property="Margin" Value="0,4"/>
+                <Setter Property="Foreground" Value="{StaticResource SG.Ink}"/>
+                <Setter Property="BorderBrush" Value="{StaticResource SG.Line}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ComboBox">
+                            <Grid>
+                                <!-- The box: the text, and an arrow that opens the list -->
+                                <Border CornerRadius="6" BorderThickness="1.5"
+                                        Background="{StaticResource SG.Surface}"
+                                        BorderBrush="{TemplateBinding BorderBrush}">
+                                    <DockPanel>
+                                        <ToggleButton DockPanel.Dock="Right" Focusable="False" ClickMode="Press"
+                                                      IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                                            <ToggleButton.Template>
+                                                <ControlTemplate TargetType="ToggleButton">
+                                                    <Border Background="Transparent" Padding="8,0">
+                                                        <Path VerticalAlignment="Center" Data="M0,0 L4,4 L8,0"
+                                                              Stroke="{StaticResource SG.Muted}" StrokeThickness="1.5"/>
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </ToggleButton.Template>
+                                        </ToggleButton>
+                                        <TextBox x:Name="PART_EditableTextBox" Style="{x:Null}"
+                                                 Background="Transparent" Padding="6,4"
+                                                 Foreground="{TemplateBinding Foreground}">
+                                            <TextBox.Template>
+                                                <ControlTemplate TargetType="TextBox">
+                                                    <ScrollViewer x:Name="PART_ContentHost"/>
+                                                </ControlTemplate>
+                                            </TextBox.Template>
+                                        </TextBox>
+                                    </DockPanel>
+                                </Border>
+                                <!-- The list that opens below it -->
+                                <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True"
+                                       Focusable="False" IsOpen="{TemplateBinding IsDropDownOpen}">
+                                    <Border CornerRadius="6" BorderThickness="1" Padding="2"
+                                            Background="{StaticResource SG.Surface}"
+                                            BorderBrush="{StaticResource SG.Line}"
+                                            MinWidth="{TemplateBinding ActualWidth}"
+                                            MaxHeight="{TemplateBinding MaxDropDownHeight}">
+                                        <ScrollViewer>
+                                            <ItemsPresenter/>
+                                        </ScrollViewer>
+                                    </Border>
+                                </Popup>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+                <!-- The cursor is in it: teal border -->
+                <Style.Triggers>
+                    <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                        <Setter Property="BorderBrush" Value="{StaticResource SG.Accent}"/>
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+    </Window.Resources>
+
+    <!-- The white card, like the other Millwork windows. -->
+    <Border Style="{StaticResource SG.WindowFrame}" Margin="24"
+            TextElement.FontFamily="{StaticResource SG.Font}"
+            TextElement.FontSize="13"
+            TextElement.Foreground="{StaticResource SG.Ink}">
+        <DockPanel>
+
+            <!-- Title bar: drag it to move the window -->
+            <Border DockPanel.Dock="Top" Background="Transparent" Padding="14,8,8,8"
+                    BorderBrush="{StaticResource SG.Line}" BorderThickness="0,0,0,1"
+                    MouseLeftButtonDown="drag_window">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Style="{StaticResource SG.CloseButton}"
+                            Click="cancel_clicked" ToolTip="Close"/>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="SG Tools" Margin="0,0,8,0" FontWeight="SemiBold"
+                                   Foreground="{StaticResource SG.Accent}"/>
+                        <TextBlock Text="Millwork Set" FontWeight="SemiBold"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <StackPanel Margin="16,10,16,14">
+
+                <!-- The shape. script.py makes a button for each shape, and
+                     writes the length of each side on the right. -->
+                <DockPanel Margin="0,0,0,10">
+                    <TextBlock DockPanel.Dock="Right" x:Name="lengths_tb" VerticalAlignment="Center"
+                               Foreground="{StaticResource SG.Muted}"/>
+                    <StackPanel x:Name="shapes_panel" Orientation="Horizontal"/>
+                </DockPanel>
+
+                <!-- The plan, the 3D picture, and the cabinet that is chosen -->
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Width="238" Margin="16,0,0,0">
+                        <TextBlock x:Name="chosen_tb" FontSize="15" Style="{StaticResource Heading}"/>
+                        <StackPanel x:Name="kinds_panel" Orientation="Horizontal" Margin="0,6,0,6"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="104"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Text="Width" Style="{StaticResource FieldName}"/>
+                            <TextBox Grid.Column="1" x:Name="width_tb" Style="{StaticResource Size}"/>
+                            <TextBlock Grid.Row="1" x:Name="count_name_tb" Style="{StaticResource FieldName}"/>
+                            <TextBox Grid.Row="1" Grid.Column="1" x:Name="count_tb" Style="{StaticResource Size}"/>
+                        </Grid>
+                        <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                            <Button x:Name="earlier_b" Content="&#x2190;" Style="{StaticResource SmallButton}"
+                                    Click="earlier_clicked" ToolTip="Move it one place towards the start of its side"/>
+                            <Button x:Name="later_b" Content="&#x2192;" Style="{StaticResource SmallButton}"
+                                    Click="later_clicked" ToolTip="Move it one place away from the start of its side"/>
+                            <Button x:Name="remove_b" Content="Remove" Style="{StaticResource SmallButton}"
+                                    Click="remove_clicked"/>
+                        </StackPanel>
+                        <!-- script.py writes these: what a plain number means, and warnings -->
+                        <TextBlock x:Name="units_tb" Margin="0,12,0,0" TextWrapping="Wrap" FontSize="12"
+                                   Foreground="{StaticResource SG.Muted}"/>
+                        <TextBlock x:Name="note_tb" Margin="0,8,0,0" TextWrapping="Wrap" FontSize="12"
+                                   Foreground="{StaticResource SG.Accent}" Visibility="Collapsed"/>
+                        <TextBlock x:Name="shift_tb" Margin="0,8,0,0" TextWrapping="Wrap" FontSize="12"
+                                   Foreground="{StaticResource SG.Accent}" Visibility="Collapsed"
+                                   Text="Shift+click: Create makes both family files again."/>
+                    </StackPanel>
+
+                    <StackPanel Margin="0,0,12,0">
+                        <TextBlock Foreground="{StaticResource SG.Muted}" Text="Plan: click a cabinet, or + to add one"/>
+                        <Border Margin="0,6,0,0" CornerRadius="8" BorderThickness="1" Background="#FBFCFC"
+                                BorderBrush="{StaticResource SG.Line}">
+                            <Canvas x:Name="plan_canvas" Width="270" Height="280" ClipToBounds="True"/>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- preview.py draws in this Canvas -->
+                    <StackPanel>
+                        <DockPanel TextElement.Foreground="{StaticResource SG.Muted}">
+                            <TextBlock DockPanel.Dock="Right" Text="Drag to turn, wheel to zoom"
+                                       ToolTip="Press the wheel and drag to move the picture. Double-click to go back to the start view."/>
+                            <TextBlock Text="3D preview"/>
+                        </DockPanel>
+                        <Border Margin="0,6,0,0" CornerRadius="8" BorderThickness="1" Background="#FBFCFC"
+                                BorderBrush="{StaticResource SG.Line}">
+                            <Canvas x:Name="preview_canvas" Width="400" Height="280" Cursor="SizeAll"
+                                    Background="Transparent" ClipToBounds="True"/>
+                        </Border>
+                    </StackPanel>
+                </DockPanel>
+
+                <!-- What is the same for the whole set: sizes, sink, materials -->
+                <Border Margin="0,12,0,0" Padding="0,10,0,0"
+                        BorderBrush="{StaticResource SG.Line}" BorderThickness="0,1,0,0">
+                    <DockPanel>
+                    <StackPanel Width="236" Margin="0,0,24,0">
+                    <TextBlock Text="For the whole set" Style="{StaticResource Heading}"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="84"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Text="Cabinet height" Style="{StaticResource FieldName}"/>
+                        <TextBox Grid.Row="0" Grid.Column="1" x:Name="height_tb" Style="{StaticResource Size}"/>
+                        <TextBlock Grid.Row="1" Text="Cabinet depth" Style="{StaticResource FieldName}"
+                                   ToolTip="Without the doors"/>
+                        <TextBox Grid.Row="1" Grid.Column="1" x:Name="depth_tb" Style="{StaticResource Size}"/>
+                        <TextBlock Grid.Row="2" Text="Countertop thickness" Style="{StaticResource FieldName}"/>
+                        <TextBox Grid.Row="2" Grid.Column="1" x:Name="thickness_tb" Style="{StaticResource Size}"/>
+                        <TextBlock Grid.Row="3" Text="Overhang at the back" Style="{StaticResource FieldName}"
+                                   ToolTip="Only for an island: how far the countertop reaches past the back of the cabinets"/>
+                        <TextBox Grid.Row="3" Grid.Column="1" x:Name="back_overhang_tb" Style="{StaticResource Size}"/>
+                    </Grid>
+                    </StackPanel>
+
+                    <!-- The sink: none, a simple bowl, or a real one from the
+                         project. script.py fills the list. -->
+                    <StackPanel Width="262" Margin="0,0,24,0">
+                    <TextBlock Text="Sink" Style="{StaticResource Heading}"/>
+                    <DockPanel Margin="0,3">
+                        <Button DockPanel.Dock="Right" Content="Load..." Style="{StaticResource SmallButton}" Margin="6,0,0,0"
+                                Click="load_sink_clicked"
+                                ToolTip="Pick a sink family (.rfa). It is loaded into this project and chosen in the list."/>
+                        <ComboBox x:Name="sink_cb" MaxDropDownHeight="300" VerticalContentAlignment="Center"
+                                  SelectionChanged="sink_changed"/>
+                    </DockPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="104"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Text="Sink width" Style="{StaticResource FieldName}"
+                                   ToolTip="The cut-out, along the countertop"/>
+                        <TextBox Grid.Row="0" Grid.Column="1" x:Name="sink_width_tb" Style="{StaticResource Size}"/>
+                        <TextBlock Grid.Row="1" Text="Sink depth" Style="{StaticResource FieldName}"
+                                   ToolTip="The cut-out, from front to back. A round bowl is as deep as it is wide."/>
+                        <TextBox Grid.Row="1" Grid.Column="1" x:Name="sink_depth_tb" Style="{StaticResource Size}"/>
+                        <TextBlock Grid.Row="2" Text="Bowl depth" Style="{StaticResource FieldName}"
+                                   ToolTip="How far the bowl reaches below the countertop"/>
+                        <TextBox Grid.Row="2" Grid.Column="1" x:Name="bowl_depth_tb" Style="{StaticResource Size}"/>
+                    </Grid>
+                    </StackPanel>
+
+                    <!-- The materials: lists you can also type in -->
+                    <StackPanel>
+                    <TextBlock Text="Materials" Style="{StaticResource Heading}"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Text="Cabinets" Style="{StaticResource FieldName}"/>
+                        <ComboBox Grid.Row="0" Grid.Column="1" x:Name="cabinet_material_cb" Style="{StaticResource MaterialBox}"/>
+                        <TextBlock Grid.Row="0" Grid.Column="2" x:Name="cabinet_material_new" Style="{StaticResource NewMark}"/>
+                        <TextBlock Grid.Row="1" Text="Doors, fronts" Style="{StaticResource FieldName}"/>
+                        <ComboBox Grid.Row="1" Grid.Column="1" x:Name="door_material_cb" Style="{StaticResource MaterialBox}"/>
+                        <TextBlock Grid.Row="1" Grid.Column="2" x:Name="door_material_new" Style="{StaticResource NewMark}"/>
+                        <TextBlock Grid.Row="2" Text="Drawer boxes" Style="{StaticResource FieldName}"/>
+                        <ComboBox Grid.Row="2" Grid.Column="1" x:Name="drawer_box_material_cb" Style="{StaticResource MaterialBox}"/>
+                        <TextBlock Grid.Row="2" Grid.Column="2" x:Name="drawer_box_material_new" Style="{StaticResource NewMark}"/>
+                        <TextBlock Grid.Row="3" Text="Countertop" Style="{StaticResource FieldName}"/>
+                        <ComboBox Grid.Row="3" Grid.Column="1" x:Name="countertop_material_cb" Style="{StaticResource MaterialBox}"/>
+                        <TextBlock Grid.Row="3" Grid.Column="2" x:Name="countertop_material_new" Style="{StaticResource NewMark}"/>
+                        <TextBlock Grid.Row="4" Text="Simple bowl" Style="{StaticResource FieldName}"
+                                   ToolTip="A real sink has its own material"/>
+                        <ComboBox Grid.Row="4" Grid.Column="1" x:Name="sink_material_cb" Style="{StaticResource MaterialBox}"/>
+                        <TextBlock Grid.Row="4" Grid.Column="2" x:Name="sink_material_new" Style="{StaticResource NewMark}"/>
+                    </Grid>
+                    </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <!-- The red notice, hidden until something is wrong, and the
+                     buttons: Enter presses Create, Esc presses Cancel -->
+                <DockPanel Margin="0,12,0,0">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Bottom">
+                        <Button Content="Cancel" Style="{StaticResource SG.Button}" Margin="12,0,8,0"
+                                IsCancel="True" Click="cancel_clicked"/>
+                        <Button Content="Create" Style="{StaticResource SG.PrimaryButton}"
+                                IsDefault="True" Click="create_clicked"/>
+                    </StackPanel>
+                    <!-- It keeps its room while it is hidden, so that the
+                         window does not jump. -->
+                    <Border x:Name="notice" CornerRadius="6" Padding="10,6" MinHeight="34"
+                            Background="{StaticResource SG.ProblemBack}" Visibility="Hidden">
+                        <TextBlock x:Name="notice_tb" TextWrapping="Wrap" VerticalAlignment="Center"
+                                   Foreground="{StaticResource SG.ProblemInk}"/>
+                    </Border>
+                </DockPanel>
+            </StackPanel>
+        </DockPanel>
+    </Border>
+</Window>

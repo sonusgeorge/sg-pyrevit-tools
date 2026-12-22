@@ -60,6 +60,15 @@ FILLS = {
     (True, "front"): brush("#8CBFE5DE"),
     (True, "side"): brush("#8CA7D8CF"),
 }
+# The same for the boxes that are chosen, see Preview.choose.
+CHOSEN_FILLS = {
+    (False, "top"): brush("#E3F4F1"),
+    (False, "front"): brush("#B9E2DB"),
+    (False, "side"): brush("#93CFC4"),
+    (True, "top"): brush("#A68FD3C8"),
+    (True, "front"): brush("#A66FC3B6"),
+    (True, "side"): brush("#A65AB0A3"),
+}
 BOX_LINES = brush("#4B535D")
 BEHIND_TEXT = brush("#FBFCFC")  # as behind the picture in the window
 
@@ -140,7 +149,9 @@ class Preview(object):
         self.marked = None       # the name of the dimension in teal
         self.dimensions = []
         self.boxes = {}
+        self.groups = {}
         self.see_through = []
+        self.chosen = set()      # the names of the boxes in teal
         self.dragging = None     # "turn" or "move" while a button is down
         self.last_mouse = None
         self.grey = canvas.FindResource("SG.Muted")
@@ -162,6 +173,15 @@ class Preview(object):
         'see_through' the names of those to see through, and 'dimensions'
         a list of (name, place, edges, text), see dimensions() in
         cabinet.py."""
+        self.show_groups({"all": boxes}, see_through, dimensions)
+
+    def show_groups(self, groups, see_through, dimensions):
+        """Like show(), for many boxes in groups: {group: {name: box}}. See
+        boxview.groups_back_to_front for what a group may be."""
+        self.groups = groups
+        boxes = {}
+        for some in groups.values():
+            boxes.update(some)
         self.boxes = boxes
         self.see_through = see_through
         self.dimensions = [DimensionDrawing(*each) for each in dimensions]
@@ -187,6 +207,17 @@ class Preview(object):
         self.canvas.Opacity = 1
         self.draw()
 
+    def choose(self, names):
+        """Paint the boxes with these names teal, and the others normal."""
+        self.chosen = set(names)
+        for polygon, name, side in self.painted:
+            polygon.Fill = self.fill(name, side)
+
+    def fill(self, name, side):
+        """The colour of one side of this box."""
+        fills = CHOSEN_FILLS if name in self.chosen else FILLS
+        return fills[name in self.see_through, side]
+
     def mark(self, name):
         """Show the dimension with this name in teal. None marks none."""
         self.marked = name
@@ -201,6 +232,7 @@ class Preview(object):
 
     def forget_shapes(self):
         self.shapes = {}          # see get_shapes
+        self.painted = []         # (polygon, name of its box, its side)
         self.sides_drawn = None   # the sides that are on the Canvas now
 
     def get_shapes(self, sides):
@@ -210,15 +242,16 @@ class Preview(object):
         because finding the order takes longer than all the rest."""
         if sides not in self.shapes:
             shapes = []
-            for name in boxview.back_to_front(self.boxes, sides):
+            for name in boxview.groups_back_to_front(self.groups, sides):
                 see_through = name in self.see_through
                 for side, corners in boxview.seen_sides(self.boxes[name], sides):
                     polygon = Polygon()
-                    polygon.Fill = FILLS[see_through, side]
+                    polygon.Fill = self.fill(name, side)
                     polygon.Stroke = self.teal if see_through else BOX_LINES
                     polygon.StrokeThickness = LINE
                     polygon.StrokeLineJoin = PenLineJoin.Round
                     shapes.append((polygon, corners))
+                    self.painted.append((polygon, name, side))
             self.shapes[sides] = shapes
         return self.shapes[sides]
 

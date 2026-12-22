@@ -85,6 +85,23 @@ def back_to_front(boxes, sides):
     return order
 
 
+def groups_back_to_front(groups, sides):
+    """Like back_to_front, for boxes that come in groups: {group: {name:
+    box}}, such as the cabinets of a kitchen. It puts the groups in order
+    first, by the room that each one takes, and then the boxes in each
+    group. With many boxes that is much faster. No group may reach into
+    another."""
+    rooms = {}
+    for group, boxes in groups.items():
+        rooms[group] = [(min(box[direction][0] for box in boxes.values()),
+                         max(box[direction][1] for box in boxes.values()))
+                        for direction in (0, 1, 2)]
+    order = []
+    for group in back_to_front(rooms, sides):
+        order += back_to_front(groups[group], sides)
+    return order
+
+
 def seen_sides(box, sides):
     """The three sides of a box that you see: a list of (side, corners),
     with 'side' "top", "side" or "front" and 'corners' four points. The
