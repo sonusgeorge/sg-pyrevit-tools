@@ -31,8 +31,9 @@ Good to know:
   drawer box front, a drawer back and a drawer bottom. A sink
   base has a false front, and no back, top rails or shelves.
 - A countertop has a row for itself, and one for its sink cut-out,
-  with the bowl depth as its thickness. Countertops have no sheets
-  yet, so Add to sheet leaves them out.
+  with the bowl depth as its thickness. For a real sink, Material
+  has the sink's name. Countertops have no sheets yet, so Add to
+  sheet leaves them out.
 - A type without sheets is skipped. Run Cabinet Sheet first.
 - The table goes in an empty place on the sheet, with letters as
   large as fit there. If there is no room, it gets a sheet of its
@@ -44,7 +45,7 @@ Good to know:
 - One Undo takes back the table of one cabinet type.
 - Cabinets inside a selected group are not seen as selected.
 ____________________________________________________________________
-Version 0.5 (December 2026), sink base and countertops. Not yet
+Version 0.6 (December 2026), countertops with real sinks. Not yet
 tested by hand.
 Version 0.4 (drawers) was tested in Revit 2027, 0.1 also in 2024."""
 __title__ = "Cut\nList"

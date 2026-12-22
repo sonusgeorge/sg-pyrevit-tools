@@ -5,11 +5,11 @@
 The start of a set of tools for custom millwork families. It has four buttons:
 
 - **Base Cabinet** makes a base cabinet from separate panels, with 0 to 5 shelves, 0 to 2 doors and 0 to 4 drawers, each a front with a box behind it, or a sink base. The window shows a 3D preview of the cabinet with its dimensions while you type, and you can turn it and zoom in. You can choose a material for the cabinet, one for the doors and drawer fronts, and one for the drawer boxes. The sizes, the materials and the numbers of shelves, doors and drawers can be changed later in Revit, and the panels follow.
-- **Countertop** makes a countertop, with a cut-out and a bowl for a kitchen sink or a washbasin if you like, and lays it on the selected cabinets.
+- **Countertop** makes a countertop and lays it on the selected cabinets. It can have a simple rectangular or round bowl, or a real sink family from the project or a file, set in a hole of the right size.
 - **Cut List** lists the panels to cut, with their material, for the cabinets and countertops in a project. It can put the list on the cabinet sheets and save it for Excel.
 - **Cabinet Sheet** makes one or two sheets of a cabinet with six drawings, dimensions and labels.
 
-**Status:** Not committed yet: Base Cabinet 0.11, Cut List 0.5 and Cabinet Sheet 0.9 add the sink base, and the new Countertop button (0.1) the countertop (see "Sink base" and "What the Countertop button does" below). Both were checked by scripts in Revit 2027, not yet used by hand. On the `drawers` branch, Base Cabinet 0.10, Cut List 0.4 and Cabinet Sheet 0.8 add drawers (see "Drawers" below): the fronts in round 14a, used by hand in Revit 2027, and the boxes behind them in round 14b, so far only checked by a script in Revit 2027. Neither is tried in Revit 2024 yet. Before that, versions added materials: Base Cabinet 0.9, Cut List 0.2 and Cabinet Sheet 0.5. They were used by hand in Revit 2027. In Revit 2024 they were only tested by a script, with stand-ins for the clicks; earlier versions (Base Cabinet 0.8, Cut List 0.1 and Cabinet Sheet 0.3) were used by hand there. Cabinet Sheet 0.6, with the sections and the second sheet, was used by hand in Revit 2027, and not tried in Revit 2024 at all. The newest versions, Cut List 0.3 (a window, and the list on the sheet) and Cabinet Sheet 0.7 (which keeps that list up to date), were used by hand in Revit 2027, and not tried in Revit 2024 at all. All three buttons are written to be compatible with 2024 to 2027.
+**Status:** Countertop 0.2 and Cut List 0.6, on the `countertop-real-sinks` branch, add real sinks and round bowls, and repair the slab that was missing on short countertops with a sink. They were checked by scripts in Revit 2027, not yet used by hand, and not tried in Revit 2024. Before that, Base Cabinet 0.11, Cut List 0.5 and Cabinet Sheet 0.9 added the sink base, and Countertop 0.1 the countertop (see "Sink base" and "What the Countertop button does" below). Base Cabinet 0.10, Cut List 0.4 and Cabinet Sheet 0.8 added drawers (see "Drawers" below): the fronts in round 14a, used by hand in Revit 2027, and the boxes behind them in round 14b, also used by hand in Revit 2027. Neither is tried in Revit 2024 yet. Before that, versions added materials: Base Cabinet 0.9, Cut List 0.2 and Cabinet Sheet 0.5. They were used by hand in Revit 2027. In Revit 2024 they were only tested by a script, with stand-ins for the clicks; earlier versions (Base Cabinet 0.8, Cut List 0.1 and Cabinet Sheet 0.3) were used by hand there. Cabinet Sheet 0.6, with the sections and the second sheet, was used by hand in Revit 2027, and not tried in Revit 2024 at all. The newest versions, Cut List 0.3 (a window, and the list on the sheet) and Cabinet Sheet 0.7 (which keeps that list up to date), were used by hand in Revit 2027, and not tried in Revit 2024 at all. All three buttons are written to be compatible with 2024 to 2027.
 
 ## What the Base Cabinet button does
 
@@ -196,27 +196,38 @@ The type keeps its name when you change its sizes there, so rename it to match. 
 ## What the Countertop button does
 
 1. Select the base cabinets of one straight row, or nothing.
-2. A window asks for the Length, Depth and Thickness, and the Sink: No sink, Kitchen sink or Washbasin. Choosing a sink fills its three sizes with usual ones, which you can change:
+2. A window asks for the Length, Depth and Thickness, and the Sink. The Sink list has:
+   - **No sink.**
+   - **Simple bowl, rectangular** or **round**: part of the countertop. It fills the sizes below, which you can change. A round bowl has no depth of its own.
 
-   | Box | Kitchen sink | Washbasin | Imperial (kitchen / washbasin) |
-   | --- | --- | --- | --- |
-   | Sink width (along the countertop) | 760 mm | 500 mm | 30" / 20" |
-   | Sink depth (front to back) | 450 mm | 400 mm | 18" / 16" |
-   | Bowl depth (below the countertop) | 200 mm | 150 mm | 8" / 6" |
+     | Box | Rectangular | Round | Imperial (rectangular / round) |
+     | --- | --- | --- | --- |
+     | Sink width (along the countertop) | 760 mm | 400 mm | 30" / 16" |
+     | Sink depth (front to back) | 450 mm | as wide | 18" / as wide |
+     | Bowl depth (below the countertop) | 200 mm | 150 mm | 8" / 6" |
 
-   Without cabinets the countertop starts at 1200 x 600 x 30 mm (48" x 25" x 1 1/4"). Over cabinets it is as long as the row, and reaches 20 mm (1/2") past the doors. If one of them is a sink base, the sink starts as a kitchen sink over it. The window has the 3D preview and two materials: **Countertop material** and **Sink material**.
-3. Create builds the family **Countertop** (in the same folder as Base Cabinet's) the first time, and makes a type such as `L2700 D600 T30 SINK 760x450x200`.
+   - **The Plumbing Fixtures of the project**, those called a sink or a basin first. The tool measures the one you choose, and fills the three boxes. **Load a sink from a file...** loads another family into the project and chooses it. It stays in the project, also if you click Cancel.
+
+   Without cabinets the countertop starts at 1200 x 600 x 30 mm (48" x 25" x 1 1/4"). Over cabinets it is as long as the row, and reaches 20 mm (1/2") past the doors. If one of them is a sink base, the sink goes over it. The window has the 3D preview, which shows every sink as a box, and two materials: **Countertop material** and **Sink material** (for a simple bowl).
+3. Create builds the family **Countertop** (in the same folder as Base Cabinet's) the first time, and makes a type such as `L2700 D600 T30 SINK 760x450x200`, or `L2700 D600 T30 HOLE 701x400` for a real sink.
 4. Over cabinets it is placed at once: on their tops, turned like them, its back on their backs. Without cabinets, click where the middle of its back edge goes, in a floor plan. It is then 870 mm (34 1/2") above the level, its front facing down the screen.
+5. A real sink is placed in the hole, with its rim on the countertop, in the same step: one Undo takes both away. Both are selected, so you can move them together. The sink stays an element of its own. If you move only one of the two, the hole does not follow.
 
-Checks: no size can be too small or too large, at least 50 mm (2") of countertop must stay around the cut-out, and over a sink base the sink must fit there. The cabinets must face the same way, have their backs in one line, and be equally high.
+Checks: no size can be too small or too large, at least 50 mm (2") of countertop must stay around the cut-out, and the whole sink must fit on the countertop. A teal line warns you if the sink is wider than the inside of the sink base. The cabinets must face the same way, have their backs in one line, and be equally high.
 
 ### How the countertop is built
 
-The slab is drawn twice in the same place: once whole, and once with a rectangular hole. The tick box **Has Sink** in Edit Type shows one and hides the other, with the bowl. The bowl is a ring of four thin sides and a bottom, 10 mm thick, hanging under the hole. Every face is locked to a reference plane, as in the cabinet. The hole's faces look into the hole, so the tool tells them apart by where they are, not only by the way they face.
+The slab is drawn three times in the same place: whole, with a rectangular hole, and with a round hole. The tick boxes **Has Sink** and **Round Sink** in Edit Type show one of them. **Simple Bowl** shows the bowl under the hole; it is off for a real sink. A bowl is a ring and a bottom, 10 mm thick. Every flat face is locked to a reference plane, as in the cabinet. A round hole has no flat faces, so a labelled radius gives it its size.
 
-The cut-out is always in the middle of the depth. Its place along the countertop is **Sink Position**, an instance parameter in Properties: the distance from the left end to the middle of the cut-out. So each countertop of a type can have its sink in another place. Keep the cut-out inside the countertop when you change Length or Sink Width in Edit Type: Revit can't draw a hole that runs off the edge.
+The hole is measured from the middle of the countertop, by two instance parameters in Properties: **Sink Offset** (to the right) and **Sink Offset To Front**. Both start at 0, which fits every length. Two formulas, **Sink Position** and **Sink Setback**, turn them into the place of the hole and keep it 50 mm from every edge. In version 0.1 the hole was measured from the left end and started at 600 mm. On a 600 mm countertop it ran off the end, and Revit left out the slab without a warning.
 
-Taps and pipes are not drawn, and Cabinet Sheet does not draw countertops yet.
+### How a real sink is measured
+
+A sink type has no shape until it is placed, so the tool places it, measures it and undoes that. The top of its largest solid is the rim (a tap is higher, but smaller). Everything 20 mm or more below the rim is the bowl. The hole is 2 mm larger than the bowl on every side, and round if the bowl is. From front to back, the whole sink is centred, with the ledge for its tap. Revit's own sinks are drawn 760 to 900 mm above the point they are placed by, so the tool looks at the rim and not at that point.
+
+It can't use a sink that has to be placed on a wall or a face, one without a 3D shape, or one that stands on the floor.
+
+Taps and pipes are not added, and Cabinet Sheet does not draw countertops yet.
 
 ## What the Cut List button does
 
@@ -354,7 +365,7 @@ Good to know:
 | `Base Cabinet.pushbutton/BaseCabinetWindow.xaml` | The layout of the window. |
 | `Base Cabinet.pushbutton/script.py` | The button. It shows the window, draws the preview again after each change, asks the questions, and calls the other files in order. |
 | `lib/sgtools/countertop.py` | The countertop's maths, in plain Python like `cabinet.py`: its sizes and checks, `PLANES` and `SOLIDS`, the boxes and dimensions of the preview, the cut list, and `over_cabinets`, which works out the length, depth and sink place from a row of cabinets. |
-| `lib/sgtools/countertoprevit.py` | The countertop's Revit side. `CountertopBuilder` borrows the plane and link code of the cabinet's builder, and draws the solids with a hole. `Row` reads the selected cabinets, and `place_on` places and turns the countertop on them. |
+| `lib/sgtools/countertoprevit.py` | The countertop's Revit side. `CountertopBuilder` borrows the plane and link code of the cabinet's builder, and draws the solids with a hole. `measure_sink` measures a real sink, `Row` reads the selected cabinets, and `place_on` places and turns the countertop and the sink on them. `read_older` and `update_older` keep the countertops of version 0.1 as they were. |
 | `Countertop.pushbutton/CountertopWindow.xaml` and `script.py` | The window and the button. |
 | `Cut List.pushbutton/CutListWindow.xaml` | The layout of the window. It describes one table and one row, and WPF repeats them for each type and each part. |
 | `Cut List.pushbutton/script.py` | The button. It finds the cabinets, shows the window, saves the CSV file, and says what was put on the sheets. |
@@ -461,18 +472,18 @@ For the cut list on the sheet (Cut List 0.3, Cabinet Sheet 0.7):
 71. Use an A3 title block. The table should get a sheet of its own if it does not fit beside the drawings.
 72. Click Undo after Add to sheet. The table should be gone, and nothing else.
 
-For the sink base (Base Cabinet 0.11) and the countertop (Countertop 0.1). Shift+click Base Cabinet once first, so the family file is made again:
+For the sink base (Base Cabinet 0.11) and the countertop (Countertop 0.2). Shift+click Base Cabinet once first, so the family file is made again:
 
 73. Tick Sink base. Shelf count and Drawer count should go to 0 and 1 and turn grey, and a teal note should say so. The preview should have no back and no top rails, and a front at the top.
 74. Set Door count to 0 with Sink base ticked. A red message should say that a sink base has doors. Untick Sink base: the boxes should be free again.
 75. Create a sink base of 900 wide and place it between two other cabinets, all against one wall. In a 3D view: no back, no top rails, no drawer box. The plain cabinets should look as before.
 76. Run Cabinet Sheet on the sink base. The front should be labelled FALSE FRONT. Run Cut List: a "False front" row, and no back or top rail.
-77. Select the three cabinets and click Countertop. Length should be the row's (2100 with 600 + 900 + 600), Depth 600, and Sink a kitchen sink. Click Create. The countertop should lie on the cabinets, flush at the back, and the cut-out should be over the sink base.
-78. Do the same with a row turned 90 degrees, and with a mirrored row.
-79. Select the countertop: Sink Position in Properties moves the cut-out. Has Sink in Edit Type takes the cut-out and the bowl away.
-80. Click Countertop with nothing selected, choose Washbasin, and click where it goes in a floor plan.
-81. Select a cabinet and a cabinet that faces another way, and click Countertop. It should say that they do not face the same way.
-82. Run Cut List with nothing selected. The countertops should have a table each, with a "Sink cut-out" row, and say "No sheets for countertops yet". Add to sheet should not mention them.
+77. In a project with a countertop from version 0.1, select cabinets and click Countertop, then Create. It should ask to update the family, and then to make the family file again. After Yes twice, the old countertops should have their slab, and their sinks where they were.
+78. Select a single cabinet of 600 wide, choose Simple bowl, rectangular, and type 500 for Sink width. The slab must be there, with the hole in it.
+79. Select a row with a sink base and click Countertop. Length should be the row's (2100 with 600 + 900 + 600), Depth 600, and Sink a simple rectangular bowl. Click Load a sink from a file... and pick a sink, such as `M_Sink Kitchen-Single` (in Revit's library: Plumbing, Architectural, Fixtures, Sinks). The three sink boxes should be filled and grey. Click Create. Look at it from above and from the side: the real sink should be in the hole, over the sink base, with its rim on the countertop and its tap side at the back.
+80. Click Undo once. The countertop and the sink should both be gone. Do step 79 again with a row turned 90 degrees, and with a mirrored row.
+81. Click Countertop with nothing selected, choose Simple bowl, round, and click where it goes in a floor plan. Then do the same with a round real sink, such as `M_Sink Vanity-Round`.
+82. Choose `M_Sink-Single-2D`, or a toilet. A red message should say why it can't be used, or the sizes should not fit. Select a cabinet and one that faces another way, and click Countertop: it should say that they do not face the same way. Run Cut List with nothing selected: a real sink's "Sink cut-out" row should have the name of the sink under Material.
 83. Repeat steps 73 to 82 in an imperial project, and in Revit 2024.
 
 In Revit 2027, steps 49 to 52 and 55 to 57 were done by hand (in step 55 the saved file was not checked). The question about the old family file (step 58) came in the project of step 49. Steps 53 and 54 were only run by a script, and in Revit 2024 so were all of them except step 58, which was not run there.
@@ -502,4 +513,5 @@ With Base Cabinet 0.6, these were done in Revit 2024 and 2027: updating a projec
 - **A cabinet "has no sheet, because something went wrong", or "the old drawings are still there, because something went wrong" (Cabinet Sheet):** click Show details for the reason. Nothing was changed for that cabinet.
 - **Revit says "References ... are no longer parallel" while the family is updated:** this was seen when the parts of a family had other internal numbers than the family in the project. It may still happen in a project with cabinet sheets that was made in an older Revit and then upgraded, which was not tested. Click Cancel, and keep that project on its old family.
 - **"The family file is open in Revit":** save and close `Base Cabinet.rfa` (or `Countertop.rfa`), then run the button again.
-- **Revit says it can't make the countertop after a change in Edit Type or Properties:** the cut-out runs off the countertop. Change Sink Position, Length or Sink Width so it fits.
+- **Revit says it can't make the countertop after a change in Edit Type or Properties:** the cut-out runs off the countertop. The formulas keep it 50 mm from the edges, but not if it is larger than the countertop. Change Length, Depth, Sink Width or Sink Depth so it fits.
+- **"Revit left out the slab of the countertop":** nothing was placed. Please write down the sizes you typed: this should not happen.

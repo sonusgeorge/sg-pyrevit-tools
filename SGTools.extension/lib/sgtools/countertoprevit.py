@@ -1,14 +1,15 @@
 # -*- coding: utf-8 -*-
 """The Revit side of the Countertop tool: building the countertop family,
-loading it, giving it a type for each size and material, placing it over
-the selected base cabinets, and reading placed countertops for the cut
-list.
+loading it, giving it a type for each size and material, measuring a real
+sink, placing both over the selected base cabinets, and reading placed
+countertops for the cut list.
 
 What the countertop is made of comes from countertop.py. The family is
 built like the base cabinet (millworkrevit.FamilyBuilder): planes moved by
 labelled dimensions, solids locked to the planes. Only the solids differ:
-two of them have a hole, so their faces are told apart by where they are,
-not only by the way they face.
+some have a hole, so their faces are told apart by where they are, not
+only by the way they face. And a round outline has no flat faces to lock:
+a labelled radius gives it its size.
 """
 
 import math
@@ -26,8 +27,15 @@ SIZES = [countertop.LENGTH, countertop.DEPTH, countertop.THICKNESS,
          countertop.BOWL_WALL]
 NEW_SIZES = SIZES[3:]  # the template has the first three
 MATERIALS = [parameter for _box, parameter in countertop.MATERIAL_FIELDS]
-NEEDED_PARAMETERS = (SIZES + [countertop.HAS_SINK] + MATERIALS
+# What version 0.1 of this tool had already: enough for a cut list.
+OLD_PARAMETERS = SIZES + [countertop.HAS_SINK] + MATERIALS
+NEEDED_PARAMETERS = (OLD_PARAMETERS + countertop.SWITCHES[1:]
+                     + [countertop.SINK_NAME]
                      + [name for name, _kind, _f in countertop.FORMULAS])
+# Each placed countertop has its own value for these.
+INSTANCE_PARAMETERS = (countertop.OFFSETS
+                       + [name for name, _kind, _f
+                          in countertop.INSTANCE_FORMULAS])
 
 
 # ---------------------------------------------------------------- building the family
@@ -41,8 +49,7 @@ class CountertopBuilder(millworkrevit.FamilyBuilder):
         self.doc = family_doc
         self.manager = family_doc.FamilyManager
         self.top = top
-        self.positions = countertop.plane_positions(top.sizes,
-                                                    top.sink_position())
+        self.positions = countertop.plane_positions(top.sizes)
         self.plan = millworkrevit.find_view(family_doc, DB.ViewType.FloorPlan,
                                             DB.XYZ.BasisZ)
         self.front = millworkrevit.find_view(family_doc, DB.ViewType.Elevation,
@@ -61,32 +68,38 @@ class CountertopBuilder(millworkrevit.FamilyBuilder):
         self.add_materials()
 
     def add_parameters(self):
-        """Add the sizes, the yes/no, the sink's place (an instance
-        parameter) and the parameters Revit works out."""
+        """Add the sizes, the yes/no switches, the sink's name and place,
+        and the parameters Revit works out."""
+        add = self.manager.AddParameter
+        geometry = DB.GroupTypeId.Geometry
         for name in NEW_SIZES:
-            self.manager.AddParameter(name, DB.GroupTypeId.Geometry,
-                                      DB.SpecTypeId.Length, False)
-        self.manager.AddParameter(countertop.HAS_SINK, DB.GroupTypeId.Geometry,
-                                  DB.SpecTypeId.Boolean.YesNo, False)
+            add(name, geometry, DB.SpecTypeId.Length, False)
+        for name in countertop.SWITCHES:
+            add(name, geometry, DB.SpecTypeId.Boolean.YesNo, False)
+        add(countertop.SINK_NAME, DB.GroupTypeId.IdentityData,
+            DB.SpecTypeId.String.Text, False)
         # True: an instance parameter, different for each countertop.
-        self.manager.AddParameter(countertop.SINK_POSITION,
-                                  DB.GroupTypeId.Geometry,
-                                  DB.SpecTypeId.Length, True)
-        for name, kind, _formula in countertop.FORMULAS:
-            self.manager.AddParameter(name, DB.GroupTypeId.Constraints,
-                                      KINDS[kind], False)
+        for name in countertop.OFFSETS:
+            add(name, geometry, DB.SpecTypeId.Length, True)
+        for formulas, is_instance in [(countertop.FORMULAS, False),
+                                      (countertop.INSTANCE_FORMULAS, True)]:
+            for name, kind, _formula in formulas:
+                add(name, DB.GroupTypeId.Constraints, KINDS[kind], is_instance)
 
     def set_sizes(self):
-        """The type's name, sizes and formulas, and the sink's place."""
+        """The type's name, sizes and formulas. The offsets stay 0: the
+        file must start with the hole where every size has room for it."""
         self.manager.RenameCurrentType(self.top.type_name())
         for name in SIZES:
             self.manager.Set(self.manager.get_Parameter(name),
                              feet(self.top.sizes[name]))
-        self.manager.Set(self.manager.get_Parameter(countertop.HAS_SINK),
-                         int(self.top.sizes[countertop.HAS_SINK]))
-        self.manager.Set(self.manager.get_Parameter(countertop.SINK_POSITION),
-                         feet(self.top.sink_position()))
-        for name, _kind, formula in countertop.FORMULAS:
+        for name in countertop.SWITCHES:
+            self.manager.Set(self.manager.get_Parameter(name),
+                             int(self.top.sizes[name]))
+        for name in countertop.OFFSETS:
+            self.manager.Set(self.manager.get_Parameter(name), 0.0)
+        for name, _kind, formula in (countertop.FORMULAS
+                                     + countertop.INSTANCE_FORMULAS):
             self.manager.SetFormula(self.manager.get_Parameter(name), formula)
         self.doc.Regenerate()
 
@@ -97,8 +110,8 @@ class CountertopBuilder(millworkrevit.FamilyBuilder):
                            150 + 60 * number)
 
     def add_solids(self):
-        """Draw the four solids, let Has Sink show or hide them, and lock
-        every face to its plane."""
+        """Draw the solids, let the yes/no formulas show or hide them, give
+        the circles their radius, and lock every flat face to its plane."""
         floor = DB.SketchPlane.Create(self.doc,
                                       self.references[countertop.FLOOR])
         drawn = []
@@ -107,9 +120,56 @@ class CountertopBuilder(millworkrevit.FamilyBuilder):
             self.solids[name] = solid
             self.link(solid, DB.BuiltInParameter.IS_VISIBLE_PARAM, shown_by)
             drawn.append((solid, outline, hole, up))
+        # The circles first: once a solid's faces are locked, Revit refuses
+        # a new dimension in its sketch.
+        for solid, outline, hole, _up in drawn:
+            for loop in (outline, hole):
+                if loop is not None and countertop.is_circle(loop):
+                    self.label_circle(solid, loop)
         self.doc.Regenerate()
         for solid, outline, hole, up in drawn:
             self.lock_solid(solid, outline, hole, up)
+
+    def loop(self, outline):
+        if countertop.is_circle(outline):
+            return self.circle(outline)
+        return self.rectangle(outline)
+
+    def circle(self, outline):
+        """A circle on the floor, as two half circles: Revit wants a closed
+        outline to have at least two pieces."""
+        left, right, middle, _radius = outline
+        x = (self.positions[left] + self.positions[right]) / 2.0
+        centre = at(self.origin, x, self.positions[middle], 0)
+        loop = DB.CurveArray()
+        for start in (0, math.pi):
+            loop.Append(DB.Arc.Create(centre, self.radius(outline), start,
+                                      start + math.pi, DB.XYZ.BasisX,
+                                      DB.XYZ.BasisY))
+        return loop
+
+    def radius(self, outline):
+        """The radius of a circle as it is drawn, in feet."""
+        return feet((self.positions[outline[1]] - self.positions[outline[0]]) / 2.0)
+
+    def label_circle(self, solid, outline):
+        """Label the radius of a circle with its parameter. Only one half
+        gets a dimension: the other half follows, and Revit refuses a
+        second one."""
+        parameter = outline[3]
+        # Without this, the second circle of a solid raises an "internal
+        # error" after the first one got its dimension.
+        self.doc.Regenerate()
+        radius = self.radius(outline)
+        for loop in solid.Sketch.Profile:
+            for curve in loop:
+                if (isinstance(curve, DB.Arc)
+                        and abs(curve.Radius - radius) < 1e-6):
+                    dimension = self.doc.FamilyCreate.NewRadialDimension(
+                        self.plan, curve.Reference, curve.Evaluate(0.5, True))
+                    self.label(dimension, parameter, parameter)
+                    return
+        raise Exception("A round solid of the countertop has no circle.")
 
     def rectangle(self, outline):
         """A closed rectangle on the floor, between four planes."""
@@ -126,11 +186,11 @@ class CountertopBuilder(millworkrevit.FamilyBuilder):
 
     def draw_solid(self, floor, outline, hole, up):
         """A solid extrusion of the outline, with the hole cut through it
-        if there is one: a second rectangle inside the first is a hole."""
+        if there is one: a second outline inside the first is a hole."""
         profile = DB.CurveArrArray()
-        profile.Append(self.rectangle(outline))
+        profile.Append(self.loop(outline))
         if hole is not None:
-            profile.Append(self.rectangle(hole))
+            profile.Append(self.loop(hole))
         bottom, top = [self.positions[plane] for plane in up]
         # Revit refuses an extrusion that ends on its sketch plane, as the
         # bowl's sides do (they end at the underside, z = 0). So it is
@@ -142,21 +202,18 @@ class CountertopBuilder(millworkrevit.FamilyBuilder):
         return solid
 
     def lock_solid(self, solid, outline, hole, up):
-        """Lock each face to its plane. A hole's faces look inwards, into
-        the hole: its left face looks right."""
-        (left, right), (front, rear) = outline
-        locks = [(left, -DB.XYZ.BasisX, self.plan),
-                 (right, DB.XYZ.BasisX, self.plan),
-                 (front, -DB.XYZ.BasisY, self.plan),
-                 (rear, DB.XYZ.BasisY, self.plan),
-                 (up[0], -DB.XYZ.BasisZ, self.front),
+        """Lock each flat face to its plane. A hole's faces look inwards,
+        into the hole: its left face looks right."""
+        locks = [(up[0], -DB.XYZ.BasisZ, self.front),
                  (up[1], DB.XYZ.BasisZ, self.front)]
-        if hole is not None:
-            (h_left, h_right), (h_front, h_rear) = hole
-            locks += [(h_left, DB.XYZ.BasisX, self.plan),
-                      (h_right, -DB.XYZ.BasisX, self.plan),
-                      (h_front, DB.XYZ.BasisY, self.plan),
-                      (h_rear, -DB.XYZ.BasisY, self.plan)]
+        for loop, outwards in [(outline, 1), (hole, -1)]:
+            if loop is None or countertop.is_circle(loop):
+                continue
+            (left, right), (front, rear) = loop
+            locks += [(left, DB.XYZ(-outwards, 0, 0), self.plan),
+                      (right, DB.XYZ(outwards, 0, 0), self.plan),
+                      (front, DB.XYZ(0, -outwards, 0), self.plan),
+                      (rear, DB.XYZ(0, outwards, 0), self.plan)]
         for plane_name, facing, view in locks:
             face = find_face_at(solid, facing, self.where(plane_name, facing))
             self.doc.FamilyCreate.NewAlignment(
@@ -186,15 +243,18 @@ def find_face_at(solid_element, facing, where):
     axis = DB.XYZ(abs(facing.X), abs(facing.Y), abs(facing.Z))
     for solid in solid_element.get_Geometry(options):
         for face in solid.Faces:
+            if not isinstance(face, DB.PlanarFace):
+                continue  # the side of a round hole has no one direction
             if (face.FaceNormal.IsAlmostEqualTo(facing)
                     and abs(face.Origin.DotProduct(axis) - where) < 1e-6):
                 return face
     raise Exception("A solid of the countertop has no face to lock.")
 
 
-def make_family_file(app, template_path, top, path):
-    """Make the family, build the countertop in it and save it as 'path',
-    like millworkrevit.make_family_file."""
+def make_family_file(app, template_path, path):
+    """Make the family, build a countertop in it and save it as 'path',
+    like millworkrevit.make_family_file. It is always the same countertop:
+    the sizes that are asked for become a type in the project."""
     folder = os.path.dirname(path)
     if not os.path.isdir(folder):
         os.makedirs(folder)
@@ -204,7 +264,8 @@ def make_family_file(app, template_path, top, path):
     try:
         with revit.Transaction("Build " + countertop.FAMILY_NAME,
                                doc=family_doc, log_errors=False):
-            CountertopBuilder(family_doc, top).build()
+            CountertopBuilder(family_doc,
+                              countertop.starting_countertop()).build()
         solids = DB.FilteredElementCollector(family_doc).OfClass(DB.Extrusion)
         if solids.GetElementCount() != len(countertop.SOLIDS):
             raise Exception("Revit refused to build the countertop.")
@@ -242,10 +303,12 @@ def file_problem(app, path):
                  for parameter in family_doc.FamilyManager.Parameters]
     finally:
         family_doc.Close(False)
-    missing = [name for name in NEEDED_PARAMETERS + [countertop.SINK_POSITION]
+    missing = [name for name in NEEDED_PARAMETERS + INSTANCE_PARAMETERS
                if name not in names]
     if missing:
-        return "These parameters are missing: " + ", ".join(missing) + "."
+        return ("An older version of this tool made it, or it was changed by "
+                "hand. These parameters are missing: "
+                + ", ".join(missing) + ".")
     return None
 
 
@@ -261,25 +324,82 @@ def is_ours(doc, family):
     return millworkrevit.has_parameters(doc, family, NEEDED_PARAMETERS)
 
 
+def is_older(doc, family):
+    """True if version 0.1 of this tool made the family."""
+    return (not is_ours(doc, family)
+            and millworkrevit.has_parameters(doc, family, OLD_PARAMETERS))
+
+
+def placed_of(doc, family):
+    """Every placed element of this family."""
+    return [element for element
+            in DB.FilteredElementCollector(doc).OfClass(DB.FamilyInstance)
+            if element.Symbol.Family.Id == family.Id]
+
+
 def load_family(doc, path):
+    """Load the family file. Countertops of version 0.1 that are already
+    in the project keep their sizes and the place of their sink."""
+    old_types, old_offsets = read_older(doc)
     with revit.Transaction("Load " + countertop.FAMILY_NAME, doc=doc,
                            log_errors=False):
         doc.LoadFamily(path, millworkrevit.KeepTypeSizes())
+        update_older(doc, old_types, old_offsets)
     family = find_family(doc)
     if family is None:
         raise Exception("Revit did not load " + path)
     return family
 
 
+def read_older(doc):
+    """What to remember of the countertops of version 0.1 before their
+    family is replaced: the ids of the types, and (id, offset in feet) for
+    each placed one. That version measured the sink from the left end, this
+    one from the middle. Two empty lists if there are none."""
+    family = find_family(doc)
+    if family is None or not is_older(doc, family):
+        return [], []
+    types = [symbol.Id for symbol in millworkrevit.family_types(doc, family)]
+    offsets = []
+    for placed in placed_of(doc, family):
+        position = placed.LookupParameter(countertop.SINK_POSITION)
+        length = placed.Symbol.LookupParameter(countertop.LENGTH)
+        if position is not None:
+            offsets.append((placed.Id, position.AsDouble()
+                            - length.AsDouble() / 2.0))
+    return types, offsets
+
+
+def update_older(doc, types, offsets):
+    """Give the countertops from read_older what the new family needs. The
+    old types always showed a rectangular bowl. Needs a Transaction."""
+    for id_ in types:
+        symbol = doc.GetElement(id_)
+        if symbol is not None:
+            symbol.LookupParameter(countertop.ROUND_SINK).Set(0)
+            symbol.LookupParameter(countertop.SIMPLE_BOWL).Set(1)
+    for id_, offset in offsets:
+        doc.GetElement(id_).LookupParameter(countertop.SINK_OFFSET).Set(offset)
+
+
 def read_sizes(symbol):
-    """The sizes of a countertop type: {family parameter: mm}, with Has
-    Sink as 1 or 0."""
+    """The sizes of a countertop type: {family parameter: mm}, with the
+    switches as 1 or 0. A switch that an older family does not have is
+    left out."""
     sizes = {}
     for name in SIZES:
         sizes[name] = symbol.LookupParameter(name).AsDouble() * MM_PER_FOOT
-    sizes[countertop.HAS_SINK] = symbol.LookupParameter(
-        countertop.HAS_SINK).AsInteger()
+    for name in countertop.SWITCHES:
+        parameter = symbol.LookupParameter(name)
+        if parameter is not None:
+            sizes[name] = parameter.AsInteger()
     return sizes
+
+
+def read_sink_name(symbol):
+    """The name of the real sink this type was made for, or ""."""
+    parameter = symbol.LookupParameter(countertop.SINK_NAME)
+    return (parameter.AsString() if parameter else None) or ""
 
 
 def read_materials(symbol):
@@ -295,14 +415,20 @@ def is_match(symbol, top):
     """True if the type has exactly this countertop's sizes and
     materials. The sink's sizes don't count without a sink."""
     sizes = read_sizes(symbol)
-    names = SIZES if countertop.has_sink(top.sizes) else SIZES[:3]
-    if sizes[countertop.HAS_SINK] != top.sizes[countertop.HAS_SINK]:
+    has_sink = countertop.has_sink(top.sizes)
+    names = SIZES if has_sink else SIZES[:3]
+    switches = countertop.SWITCHES if has_sink else [countertop.HAS_SINK]
+    if any(sizes[name] != top.sizes[name] for name in switches):
+        return False
+    if has_sink and read_sink_name(symbol) != top.sink_name():
         return False
     if any(abs(sizes[name] - top.sizes[name]) > 0.01 for name in names):
         return False
     materials = read_materials(symbol)
     for name, wanted in top.materials.items():
-        if name == countertop.SINK_MATERIAL and not countertop.has_sink(top.sizes):
+        # The sink's material only counts when our own bowl shows.
+        if (name == countertop.SINK_MATERIAL
+                and not countertop.shows_bowl(top.sizes)):
             continue
         if cabinet.find_name(wanted, [materials[name]]) is None:
             return False
@@ -329,8 +455,9 @@ def ready_type(doc, family, top):
         for parameter in SIZES:
             if not symbol.LookupParameter(parameter).Set(feet(top.sizes[parameter])):
                 raise Exception("Revit refused the size for " + parameter)
-        symbol.LookupParameter(countertop.HAS_SINK).Set(
-            int(top.sizes[countertop.HAS_SINK]))
+        for switch in countertop.SWITCHES:
+            symbol.LookupParameter(switch).Set(int(top.sizes[switch]))
+        symbol.LookupParameter(countertop.SINK_NAME).Set(top.sink_name())
         for parameter, material in top.materials.items():
             if not symbol.LookupParameter(parameter).Set(
                     millworkrevit.material_id(doc, material)):
@@ -352,6 +479,166 @@ def delete_extra_types(doc, family, symbol, old_ids):
                                log_errors=False):
             for id_ in extra:
                 doc.Delete(id_)
+
+
+# ---------------------------------------------------------------- real sinks
+
+# Plumbing Fixtures are also toilets and baths. The families with one of
+# these words in their name come first in the list.
+SINK_WORDS = ("sink", "basin", "lavator", "vanity")
+
+# What hangs this far below the rim, or lower, is the bowl. The rim itself
+# lies on the countertop and is thinner than this.
+BELOW_RIM_MM = 20.0
+
+# A bowl smaller than this is not a bowl, and something that hangs lower
+# than this stands on the floor, such as a toilet.
+LEAST_BOWL_MM = 100.0
+MOST_DROP_MM = 500.0
+
+
+def sink_name(symbol):
+    """The sink's name in the list: "Family: Type"."""
+    return "{0}: {1}".format(symbol.Family.Name, revit.query.get_name(symbol))
+
+
+def project_sinks(doc):
+    """The types of the Plumbing Fixtures in the project: [(name, type)],
+    the ones that are called a sink or a basin first."""
+    symbols = (DB.FilteredElementCollector(doc)
+               .OfCategory(DB.BuiltInCategory.OST_PlumbingFixtures)
+               .OfClass(DB.FamilySymbol))
+    named = [(sink_name(symbol), symbol) for symbol in symbols]
+
+    def order(pair):
+        name = pair[0].lower()
+        return not any(word in name for word in SINK_WORDS), name
+    return sorted(named, key=order)
+
+
+def load_sink(doc, path):
+    """Load a sink family file. Returns (family, None), or (None, what is
+    wrong), and then nothing was loaded."""
+    name = os.path.splitext(os.path.basename(path))[0]
+    transaction = DB.Transaction(doc, "Load " + name)
+    transaction.Start()
+    try:
+        doc.LoadFamily(path, millworkrevit.KeepTypeSizes())
+        family = millworkrevit.find_family(doc, name)
+        problem = None
+        if family is None:
+            problem = "Revit could not load this family."
+        elif (family.FamilyCategoryId
+              != DB.ElementId(DB.BuiltInCategory.OST_PlumbingFixtures)):
+            problem = ("This is not a sink: its category is {0}, not Plumbing "
+                       "Fixtures.".format(family.FamilyCategory.Name))
+        if problem is None:
+            transaction.Commit()
+            return family, None
+    except Exception as error:
+        problem = "Revit could not load this family. " + str(error)
+    if transaction.HasStarted() and not transaction.HasEnded():
+        transaction.RollBack()
+    return None, problem
+
+
+def solids_of(element):
+    """Every solid of a placed element, where it is in the project."""
+    options = DB.Options()
+    options.DetailLevel = DB.ViewDetailLevel.Fine
+    found = []
+
+    def collect(geometry):
+        for item in geometry or []:
+            if isinstance(item, DB.GeometryInstance):
+                collect(item.GetInstanceGeometry())
+            elif isinstance(item, DB.Solid) and item.Volume > 0:
+                found.append(item)
+    collect(element.get_Geometry(options))
+    return found
+
+
+def points_of(solid):
+    """Points along all the edges of a solid."""
+    return [point for edge in solid.Edges for point in edge.Tessellate()]
+
+
+def points_below(solid, height):
+    """Points of the part of a solid that is below this height."""
+    lowest = min(point.Z for point in points_of(solid))
+    if lowest >= height - 1e-6:
+        return []
+    try:
+        # A plane that looks down keeps what is below it.
+        plane = DB.Plane.CreateByNormalAndOrigin(-DB.XYZ.BasisZ,
+                                                 DB.XYZ(0, 0, height))
+        part = DB.BooleanOperationsUtils.CutWithHalfSpace(solid, plane)
+        if part is not None and part.Volume > 0:
+            return points_of(part)
+    except Exception:
+        pass  # Revit can't cut every shape: use the points it has
+    return [point for point in points_of(solid) if point.Z < height]
+
+
+def measure_sink(doc, symbol):
+    """Measure a sink type: (countertop.RealSink, None), or (None, what is
+    wrong). It is placed for a moment, because a type that was never placed
+    has no shape to measure. Undoing that leaves the project as it was."""
+    name = sink_name(symbol)
+    if symbol.Family.FamilyPlacementType != DB.FamilyPlacementType.OneLevelBased:
+        return None, ("This sink has to be placed on a wall or another face, "
+                      "and this tool can't do that. Choose another sink.")
+    transaction = DB.Transaction(doc, "Measure a sink")
+    transaction.Start()
+    try:
+        if not symbol.IsActive:
+            symbol.Activate()
+            doc.Regenerate()
+        level = DB.FilteredElementCollector(doc).OfClass(DB.Level).FirstElement()
+        placed = doc.Create.NewFamilyInstance(
+            DB.XYZ.Zero, symbol, level, DB.Structure.StructuralType.NonStructural)
+        doc.Regenerate()
+        return read_sink(name, placed)
+    finally:
+        transaction.RollBack()
+
+
+def read_sink(name, placed):
+    """What measure_sink returns, for a sink that is placed and not
+    turned."""
+    solids = solids_of(placed)
+    if not solids:
+        return None, ("This sink has no 3D shape, so there is no bowl to make "
+                      "a hole for. Choose another sink.")
+    point = placed.Location.Point
+    # The rim is the top of the largest solid. A tap is higher, but smaller.
+    largest = max(solids, key=lambda solid: solid.Volume)
+    rim = max(corner.Z for corner in points_of(largest))
+    bowl = [corner for solid in solids
+            for corner in points_below(solid, rim - feet(BELOW_RIM_MM))]
+    whole = [corner for solid in solids for corner in points_of(solid)]
+    if not bowl:
+        return None, "This sink has no bowl below its rim. Choose another sink."
+
+    def box(corners):
+        """((left, right), (front, back)) from the sink's point, in mm."""
+        across = [(corner.X - point.X) * MM_PER_FOOT for corner in corners]
+        to_back = [(corner.Y - point.Y) * MM_PER_FOOT for corner in corners]
+        return ((min(across), max(across)), (min(to_back), max(to_back)))
+    bowl_box = box(bowl)
+    drop = (rim - min(corner.Z for corner in bowl)) * MM_PER_FOOT
+    if min(last - first for first, last in bowl_box) < LEAST_BOWL_MM:
+        return None, "This sink has no bowl below its rim. Choose another sink."
+    if drop > MOST_DROP_MM:
+        return None, ("This reaches {0:.0f} mm below its rim, so it is not a "
+                      "sink for a countertop.".format(drop))
+    (left, right), (front, back) = bowl_box
+    x, y = (left + right) / 2.0, (front + back) / 2.0
+    reach = max(math.hypot((corner.X - point.X) * MM_PER_FOOT - x,
+                           (corner.Y - point.Y) * MM_PER_FOOT - y)
+                for corner in bowl)
+    return countertop.RealSink(name, bowl_box, box(whole),
+                               (rim - point.Z) * MM_PER_FOOT, drop, reach), None
 
 
 # ---------------------------------------------------------------- over the cabinets
@@ -427,45 +714,70 @@ class FreeRow(Row):
         self.runs = []
 
 
-def place_on(doc, symbol, row, middle, position):
-    """Place the countertop over the row of cabinets, turned like them,
-    with its sink at 'position' (mm from its left end)."""
+def place_on(doc, symbol, row, middle, top, sink=None):
+    """Place the countertop over the row of cabinets, turned like them, and
+    the real sink in its hole if there is one ('sink' is its type). Returns
+    what was placed: [countertop], or [countertop, sink]. Both are placed in
+    one Transaction, so one Undo takes both away."""
     with revit.Transaction("Place " + countertop.FAMILY_NAME, doc=doc,
                            log_errors=False):
-        level = doc.GetElement(row.level_id)
         point = row.place_point(middle)
-        placed = doc.Create.NewFamilyInstance(
-            point, symbol, level, DB.Structure.StructuralType.NonStructural)
-        # The sink's place first: the one the family file came with may
-        # not fit this type, and Revit would refuse the countertop.
-        set_position(placed, position)
+        placed = place_at(doc, symbol, row, point)
+        for name, mm in zip(countertop.OFFSETS, (top.offset, top.to_front)):
+            parameter = placed.LookupParameter(name)
+            if parameter is None or not parameter.Set(feet(mm)):
+                raise Exception("Revit refused the sink's place.")
         doc.Regenerate()
-        # Revit can read the point's height as a height above the level.
-        # Move it to where it should be.
-        wrong = point.Z - placed.Location.Point.Z
-        if abs(wrong) > 1e-6:
-            DB.ElementTransformUtils.MoveElement(doc, placed.Id,
-                                                 DB.XYZ(0, 0, wrong))
-        # Turn it like the cabinets: its front looks at -y until then.
-        angle = math.atan2(row.front.X, -row.front.Y)
-        if abs(angle) > 1e-9:
-            axis = DB.Line.CreateBound(point, point + DB.XYZ.BasisZ)
-            DB.ElementTransformUtils.RotateElement(doc, placed.Id, axis, angle)
+        if not has_slab(placed, top):
+            raise Exception("Revit left out the slab of the countertop.")
+        if sink is None:
+            return [placed]
+        # From the countertop's point to the sink's: along the row, to the
+        # back (the way the front does not look), and up.
+        x, y, z = [feet(mm) for mm in top.sink_point()]
+        sink_point = (point + row.along.Multiply(x) - row.front.Multiply(y)
+                      + DB.XYZ.BasisZ.Multiply(z))
+        return [placed, place_at(doc, sink, row, sink_point)]
+
+
+def place_at(doc, symbol, row, point):
+    """Place a family at exactly this point, turned like the cabinets."""
+    if not symbol.IsActive:
+        symbol.Activate()
+        doc.Regenerate()
+    placed = doc.Create.NewFamilyInstance(
+        point, symbol, doc.GetElement(row.level_id),
+        DB.Structure.StructuralType.NonStructural)
+    doc.Regenerate()
+    # Revit can read the point's height as a height above the level. Move
+    # it to where it should be.
+    wrong = point.Z - placed.Location.Point.Z
+    if abs(wrong) > 1e-6:
+        DB.ElementTransformUtils.MoveElement(doc, placed.Id,
+                                             DB.XYZ(0, 0, wrong))
+    # Turn it like the cabinets: its front looks at -y until then.
+    angle = math.atan2(row.front.X, -row.front.Y)
+    if abs(angle) > 1e-9:
+        axis = DB.Line.CreateBound(point, point + DB.XYZ.BasisZ)
+        DB.ElementTransformUtils.RotateElement(doc, placed.Id, axis, angle)
     return placed
 
 
-def set_position(placed, position):
-    """Set the Sink Position of a placed countertop, in mm."""
-    parameter = placed.LookupParameter(countertop.SINK_POSITION)
-    if parameter is None or not parameter.Set(feet(position)):
-        raise Exception("Revit refused the sink's position.")
+def has_slab(placed, top):
+    """True if the slab is really there. Revit leaves out a solid it can't
+    make, and says nothing."""
+    thickness = feet(top.sizes[countertop.THICKNESS])
+    height = placed.Location.Point.Z + thickness
+    return any(abs(max(corner.Z for corner in points_of(solid)) - height) < 1e-4
+               for solid in solids_of(placed))
 
 
 def find_countertops(doc, ids=None):
     """The placed countertops of this tool: among these element ids, or
     all of them when no ids are given."""
     family = find_family(doc)
-    if family is None or not is_ours(doc, family):
+    # An older countertop can be listed too.
+    if family is None or not (is_ours(doc, family) or is_older(doc, family)):
         return []
     if ids is None:
         elements = DB.FilteredElementCollector(doc).OfClass(DB.FamilyInstance)
@@ -487,6 +799,8 @@ def cut_lists(tops):
     for id_, symbol in symbols.items():
         sizes = read_sizes(symbol)
         materials = read_materials(symbol)
+        if not countertop.shows_bowl(sizes):
+            materials[countertop.SINK_NAME] = read_sink_name(symbol)
         rows = [(row[0], countertop.part_material(row[0], materials)) + row[1:]
                 for row in countertop.cut_list(sizes, how_many[id_])]
         name = revit.query.get_name(symbol)

@@ -144,7 +144,7 @@
                         <TextBlock Grid.Column="2" x:Name="countertop_material_new" Style="{StaticResource NewMark}"/>
 
                         <TextBlock Grid.Row="1" Text="Sink material" Style="{StaticResource MaterialName}"
-                                   ToolTip="The bowl under the cut-out"/>
+                                   ToolTip="The simple bowl under the cut-out. A real sink has its own material."/>
                         <ComboBox Grid.Row="1" Grid.Column="1" x:Name="sink_material_cb" Style="{StaticResource MaterialBox}"/>
                         <TextBlock Grid.Row="1" Grid.Column="2" x:Name="sink_material_new" Style="{StaticResource NewMark}"/>
                     </Grid>
@@ -192,6 +192,8 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
                     <TextBlock Grid.Row="0" Text="Length" Style="{StaticResource FieldName}"/>
@@ -210,33 +212,39 @@
                              Style="{StaticResource SG.TextBox}" Margin="0,4" TextAlignment="Right" TextChanged="field_changed"/>
                     <TextBlock Grid.Row="2" Grid.Column="2" x:Name="thickness_size" Style="{StaticResource Understood}"/>
 
-                    <!-- The kind of sink. Choosing one fills the three boxes
-                         below with its usual sizes. -->
+                    <!-- The sink: none, a simple bowl, or a real one from the
+                         project. script.py fills the list. Choosing one fills
+                         the three boxes below. -->
                     <TextBlock Grid.Row="3" Text="Sink" Style="{StaticResource FieldName}"/>
                     <ComboBox Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" x:Name="sink_cb"
-                              Margin="0,4" SelectionChanged="sink_changed">
-                        <ComboBoxItem Content="No sink" Tag="none"/>
-                        <ComboBoxItem Content="Kitchen sink" Tag="kitchen"/>
-                        <ComboBoxItem Content="Washbasin" Tag="washbasin"/>
-                    </ComboBox>
+                              Margin="0,4" MaxDropDownHeight="300" SelectionChanged="sink_changed"/>
+                    <Button Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,2,0,6"
+                            Content="Load a sink from a file..." Style="{StaticResource SG.Button}"
+                            Click="load_sink_clicked"
+                            ToolTip="Pick a sink family (.rfa). It is loaded into this project and chosen in the list."/>
 
-                    <TextBlock Grid.Row="4" Text="Sink width" Style="{StaticResource FieldName}"
+                    <TextBlock Grid.Row="5" Text="Sink width" Style="{StaticResource FieldName}"
                                ToolTip="The cut-out, along the countertop"/>
-                    <TextBox Grid.Row="4" Grid.Column="1" x:Name="sink_width_tb"
+                    <TextBox Grid.Row="5" Grid.Column="1" x:Name="sink_width_tb"
                              Style="{StaticResource SG.TextBox}" Margin="0,4" TextAlignment="Right" TextChanged="field_changed"/>
-                    <TextBlock Grid.Row="4" Grid.Column="2" x:Name="sink_width_size" Style="{StaticResource Understood}"/>
+                    <TextBlock Grid.Row="5" Grid.Column="2" x:Name="sink_width_size" Style="{StaticResource Understood}"/>
 
-                    <TextBlock Grid.Row="5" Text="Sink depth" Style="{StaticResource FieldName}"
-                               ToolTip="The cut-out, from front to back. It is in the middle of the countertop's depth."/>
-                    <TextBox Grid.Row="5" Grid.Column="1" x:Name="sink_depth_tb"
+                    <TextBlock Grid.Row="6" Text="Sink depth" Style="{StaticResource FieldName}"
+                               ToolTip="The cut-out, from front to back. A round bowl is as deep as it is wide."/>
+                    <TextBox Grid.Row="6" Grid.Column="1" x:Name="sink_depth_tb"
                              Style="{StaticResource SG.TextBox}" Margin="0,4" TextAlignment="Right" TextChanged="field_changed"/>
-                    <TextBlock Grid.Row="5" Grid.Column="2" x:Name="sink_depth_size" Style="{StaticResource Understood}"/>
+                    <TextBlock Grid.Row="6" Grid.Column="2" x:Name="sink_depth_size" Style="{StaticResource Understood}"/>
 
-                    <TextBlock Grid.Row="6" Text="Bowl depth" Style="{StaticResource FieldName}"
+                    <TextBlock Grid.Row="7" Text="Bowl depth" Style="{StaticResource FieldName}"
                                ToolTip="How far the bowl reaches below the countertop"/>
-                    <TextBox Grid.Row="6" Grid.Column="1" x:Name="bowl_depth_tb"
+                    <TextBox Grid.Row="7" Grid.Column="1" x:Name="bowl_depth_tb"
                              Style="{StaticResource SG.TextBox}" Margin="0,4" TextAlignment="Right" TextChanged="field_changed"/>
-                    <TextBlock Grid.Row="6" Grid.Column="2" x:Name="bowl_depth_size" Style="{StaticResource Understood}"/>
+                    <TextBlock Grid.Row="7" Grid.Column="2" x:Name="bowl_depth_size" Style="{StaticResource Understood}"/>
+
+                    <!-- About a real sink; script.py writes it -->
+                    <TextBlock Grid.Row="8" Grid.ColumnSpan="3" x:Name="sink_note_tb" Margin="0,6,0,0"
+                               TextWrapping="Wrap" FontSize="12" Visibility="Collapsed"
+                               Foreground="{StaticResource SG.Accent}"/>
                 </Grid>
 
                 <!-- The folder the family file is saved in: the same as the
