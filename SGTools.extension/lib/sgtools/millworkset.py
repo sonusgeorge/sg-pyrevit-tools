@@ -366,9 +366,13 @@ def check_top(shape, side, runs, length, overhang, corner, texts, imperial,
     result, problem = countertop.check(top_texts, imperial, to_right, real_sink)
     if problem is not None:
         key, message = problem
-        if key in ("length", "depth"):
-            # The countertop's size follows from the cabinets, so say it in
-            # words that fit this window.
+        # The countertop's size follows from the cabinets, so say it in words
+        # that fit this window.
+        if key == "depth":
+            key, message = "sink", (
+                "This sink is too deep for the countertop of side {0}. Choose a "
+                "smaller one, or make the cabinets deeper.".format(side))
+        elif key == "length":
             key, message = "sink", (
                 "The sink does not fit over the sink base of side {0}. Choose a "
                 "smaller sink, make that sink base wider, or put a cabinet "

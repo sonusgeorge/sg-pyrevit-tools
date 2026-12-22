@@ -629,6 +629,8 @@ def check(texts, imperial, offset=0.0, real_sink=None):
             problem = ("length", "The sink base is too close to an end of "
                        "the countertop for this sink. Make the countertop "
                        "longer or choose a narrower sink.")
+    if problem is None and is_real:
+        problem = check_place(sizes, imperial, real_sink, offset, to_front)
     if problem is not None:
         return None, problem
 
@@ -671,6 +673,28 @@ def check_rim(sizes, imperial, real_sink):
             return (key, "This sink is {0} {1} with its rim, more than the "
                     "countertop.".format(size_text(last - first, imperial),
                                          "wide" if key == "length" else "deep"))
+    return None
+
+
+def check_place(sizes, imperial, real_sink, offset, to_front):
+    """What is wrong if a part of the sink sticks out past the countertop,
+    or None. check_rim only compares sizes. The hole has to stay away from
+    the edges, and that can push the rim, a tap or a drainer over the back
+    or past an end."""
+    at = plane_positions(sizes, offset, to_front)
+    bowl_x, bowl_y = real_sink.bowl_middle()
+    (left, right), (front, back) = real_sink.whole
+    # Where the sink's own point goes, like in Countertop.sink_point.
+    x, y = at[SINK_CENTRE] - bowl_x, at[SINK_MIDDLE] - bowl_y
+    for key, past, edge, more in [
+            ("length", at[LEFT] - (x + left), "the left end", "longer"),
+            ("length", x + right - at[RIGHT], "the right end", "longer"),
+            ("depth", at[FRONT] - (y + front), "the front", "deeper"),
+            ("depth", y + back - at[REAR], "the back", "deeper")]:
+        if past > SAME_MM:
+            return (key, "This sink would stick out {0} past {1} of the "
+                    "countertop. Make the countertop {2} or choose a smaller "
+                    "sink.".format(size_text(past, imperial), edge, more))
     return None
 
 
