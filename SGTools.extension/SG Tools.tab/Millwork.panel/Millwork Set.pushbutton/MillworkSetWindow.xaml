@@ -272,7 +272,7 @@
                         <Button DockPanel.Dock="Right" Content="Load..." Style="{StaticResource SmallButton}" Margin="6,0,0,0"
                                 Click="load_sink_clicked"
                                 ToolTip="Pick a sink family (.rfa). It is loaded into this project and chosen in the list."/>
-                        <ComboBox x:Name="sink_cb" MaxDropDownHeight="300" VerticalContentAlignment="Center"
+                        <ComboBox x:Name="sink_cb" MaxDropDownHeight="300" VerticalContentAlignment="Center" Padding="6,3,22,3"
                                   SelectionChanged="sink_changed"/>
                     </DockPanel>
                     <Grid>

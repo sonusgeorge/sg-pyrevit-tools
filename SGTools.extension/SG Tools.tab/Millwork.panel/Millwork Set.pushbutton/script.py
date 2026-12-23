@@ -2,36 +2,39 @@
 __doc__ = """Design a whole set of base cabinets and place it in two clicks.
 ____________________________________________________________________
 What it does:
-Makes a straight kitchen, an L, a U or an island: all the base
-cabinets, a countertop over each side, and the sink. You put it
-together in one window, with a plan you can click and a 3D picture.
-No wall is needed.
+Makes a straight kitchen, an L, a U or an island: all the
+base cabinets, a countertop over each side, and the sink.
+You put it together in one window, with a plan you can click
+and a 3D picture. No wall is needed.
 ____________________________________________________________________
 How to use:
 1. Open a floor plan and click this button.
-2. Choose a shape. Click a cabinet in the plan to change its kind,
-   width, doors or drawers, or to move or remove it. Click + to add
-   one. The sizes, sink and materials below are for the whole set.
-3. Click Create. In the floor plan, click the back corner of the
-   set, and then a second point: side A runs that way.
-   Look at side A from the room: it runs from left to right.
+2. Choose a shape. Click a cabinet in the plan to change,
+   move or remove it. Click + to add one. The sizes, sink
+   and materials below are for the whole set.
+3. Click Create. In the floor plan, click the back corner of
+   the set, and then a second point: side A runs that way.
+   Seen from the room, side A runs from left to right.
 ____________________________________________________________________
 Good to know:
-- One Undo takes the whole set away.
-- At a corner, side A's countertop goes through and the other one
-  stops against it. The corner under it stays empty: there is no
-  corner cabinet or filler panel yet. The cabinets start 50 mm (2")
-  past the doors of the other side, so that everything can open.
-- Each side can have one sink base. A real sink from your project is
-  measured, and the hole is cut to its bowl.
-- Every cabinet and countertop is a normal one: Cut List and Cabinet
-  Sheet work with them. Change them with Base Cabinet or in
-  Properties. This window can't open a finished set again.
+- One Undo takes the whole set away. The loaded families
+  stay in the project.
+- At a corner, side A's countertop goes through and the
+  other one stops against it. The corner under it stays
+  empty: there is no corner cabinet or filler panel yet.
+  The cabinets start 50 mm (2") past the doors of the
+  other side, so that everything can open.
+- Each side can have one sink base. A real sink from your
+  project is measured, and the hole is cut to its bowl.
+- Every cabinet and countertop is a normal one: Cut List
+  and Cabinet Sheet work with them. Change them with Base
+  Cabinet or in Properties. This window can't open a
+  finished set again.
 - A second click that is nearly straight counts as straight.
-- It uses the Base Cabinet and Countertop families and their save
-  folder. Shift+click makes both family files again.
+- It uses the Base Cabinet and Countertop families and their
+  save folder. Shift+click makes both family files again.
 ____________________________________________________________________
-Version 0.1 (December 2026). Not yet tested by hand."""
+Version 0.1 (December 2026). Tested in Revit 2027."""
 __title__ = "Millwork\nSet"
 __author__ = "Sonu George"
 __helpurl__ = "https://github.com/sonusgeorge/sg-pyrevit-tools#millwork"
@@ -864,6 +867,10 @@ except Exception as error:
 # Select all of it, so one Move takes the whole set along.
 uidoc.Selection.SetElementIds(
     List[DB.ElementId]([element.Id for element in placed]))
+
+# Draw it now. Otherwise the plan stays empty until Revit is idle, while the
+# banner says already that the set is there.
+uidoc.RefreshActiveView()
 
 # 6. Say what was made, in a teal banner that closes by itself.
 sinks = len(placed) - len(result.cabinets) - len(result.tops)
